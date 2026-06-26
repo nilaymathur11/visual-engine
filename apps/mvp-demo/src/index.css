@@ -1,0 +1,307 @@
+:root {
+  --font-sans: 'Inter', sans-serif;
+  --font-title: 'Outfit', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* HSL Tailored Theme Colors */
+  --bg-main: 240 10% 3.9%;      /* #09090b */
+  --bg-card: 240 10% 7%;        /* #111113 */
+  --bg-panel: 240 10% 10%;      /* #18181b */
+  --border: 240 5% 18%;         /* #27272a */
+
+  --text-main: 0 0% 98%;        /* #fafafa */
+  --text-muted: 240 5% 65%;     /* #a1a1aa */
+
+  --primary: 263 70% 50%;       /* Purple #6366f1ish */
+  --accent-cyan: 180 100% 50%;  /* #00ffff */
+  --accent-green: 142 70% 45%;  /* #10b981 */
+  --accent-red: 0 84% 60%;      /* #f43f5e */
+  --glow-shadow: 0 0 15px rgba(0, 255, 255, 0.15);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: hsl(var(--bg-main));
+  color: hsl(var(--text-main));
+  font-family: var(--font-sans);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  height: 100vh;
+  width: 100vw;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-title);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+code, pre {
+  font-family: var(--font-mono);
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--text-muted) / 0.5);
+}
+
+/* Glassmorphism Classes */
+.glass-panel {
+  background: rgba(17, 17, 19, 0.8);
+  backdrop-filter: blur(12px);
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+}
+
+.glow-cyan {
+  border-color: hsl(var(--accent-cyan));
+  box-shadow: 0 0 20px hsl(var(--accent-cyan) / 0.25);
+}
+
+.glow-red {
+  border-color: hsl(var(--accent-red));
+  box-shadow: 0 0 20px hsl(var(--accent-red) / 0.25);
+}
+
+/* Simulated Web Canvas & Overlay */
+.sim-canvas {
+  position: relative;
+  background-color: #ffffff;
+  color: #0f172a;
+  border-radius: 8px;
+  overflow: auto;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.1);
+  height: 100%;
+}
+
+.sim-element {
+  position: relative;
+  cursor: pointer;
+  transition: outline 0.15s ease, background-color 0.15s ease;
+}
+
+.sim-element:hover {
+  background-color: rgba(6, 182, 212, 0.05);
+  outline: 2px dashed hsl(var(--accent-cyan));
+}
+
+.sim-element.selected {
+  outline: 2px solid hsl(var(--accent-cyan));
+  background-color: rgba(6, 182, 212, 0.08);
+}
+
+/* Editor animations */
+@keyframes pulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 10px hsl(var(--accent-cyan) / 0.2);
+  }
+  50% {
+    box-shadow: 0 0 20px hsl(var(--accent-cyan) / 0.45);
+  }
+}
+
+.live-pulse {
+  animation: pulseGlow 2s infinite ease-in-out;
+}
+
+/* Tree Visualizer Styles */
+.tree-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.tree-row:hover {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.tree-row.selected {
+  background-color: rgba(99, 102, 241, 0.12);
+  border-color: hsl(var(--primary));
+}
+
+.tree-row-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tree-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  color: hsl(var(--text-muted));
+  transition: transform 0.2s ease, color 0.15s ease;
+}
+
+.tree-arrow:hover {
+  color: hsl(var(--text-main));
+}
+
+.tree-arrow.collapsed {
+  transform: rotate(-90deg);
+}
+
+.tree-icon {
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+/* Drag and Drop Card Styles */
+.draggable-card {
+  position: relative;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.draggable-card.dragging {
+  opacity: 0.4;
+  border: 2px dashed hsl(var(--accent-cyan)) !important;
+  background-color: #f8fafc !important;
+}
+
+.drag-handle {
+  cursor: grab;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  border-radius: 4px;
+  transition: background-color 0.15s ease;
+}
+
+.drag-handle:hover {
+  background-color: #f1f5f9;
+  color: #475569;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Inline Edit Styles */
+.inline-edit-input {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  color: #1e293b;
+  background-color: #f8fafc;
+  border: 2px solid hsl(var(--accent-cyan));
+  border-radius: 4px;
+  padding: 2px 6px;
+  width: 100%;
+  outline: none;
+  box-shadow: 0 0 8px hsl(var(--accent-cyan) / 0.2);
+}
+
+/* Marquee Selection Box */
+.selection-marquee {
+  position: absolute;
+  border: 1.5px dashed hsl(var(--accent-cyan));
+  background-color: hsl(var(--accent-cyan) / 0.08);
+  pointer-events: none;
+  box-shadow: 0 0 10px hsl(var(--accent-cyan) / 0.2);
+  z-index: 100;
+  border-radius: 2px;
+}
+
+/* Floating AI Agent Context Popup */
+.floating-ai-popup {
+  position: absolute;
+  z-index: 200;
+  background: rgba(24, 24, 27, 0.95);
+  backdrop-filter: blur(12px);
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  padding: 12px;
+  box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5), 0 0 15px hsl(var(--accent-cyan) / 0.15);
+  width: 280px;
+  color: #fafafa;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Bottom Transaction Bar */
+.transaction-bar {
+  position: fixed;
+  bottom: 185px; /* Floats right above the 160px footer */
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(17, 17, 19, 0.95);
+  backdrop-filter: blur(12px);
+  border: 1px solid hsl(var(--accent-cyan) / 0.3);
+  border-radius: 9999px;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.6), 0 0 15px hsl(var(--accent-cyan) / 0.1);
+  z-index: 500;
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slideUp {
+  from {
+    transform: translate(-50%, 40px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+.mode-btn {
+  background: transparent;
+  border: none;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: hsl(var(--text-muted));
+  transition: all 0.2s ease;
+}
+
+.mode-btn.active {
+  background: hsl(var(--primary));
+  color: #ffffff;
+  box-shadow: 0 0 10px hsl(var(--primary) / 0.4);
+}
+
+

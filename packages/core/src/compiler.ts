@@ -1,0 +1,156 @@
+import type { MinimalGraphNode, MinimalGraphEdge } from "@visualengine/shared";
+
+export class RuntimeKagCompiler {
+  /**
+   * Helper to parse veId: "filePath:componentName:tagName:lineStart:colStart"
+   * Handles Windows drive letters (colons) by splitting from the right side.
+   */
+  public static parseVeId(veId: string) {
+    const parts = veId.split(":");
+    if (parts.length < 5) return null;
+    const colStart = parts.pop();
+    const lineStart = parts.pop();
+    const tagName = parts.pop();
+    const componentName = parts.pop();
+    const filePath = parts.join(":");
+    return {
+      filePath,
+      componentName,
+      tagName,
+      lineStart: Number(lineStart),
+      colStart: Number(colStart)
+    };
+  }
+
+  /**
+   * Dynamically scans DOM elements matching [data-ve-id] inside a container
+   * and builds a minimal KAG.
+   */
+  public static compileFromDom(container: HTMLElement): {
+    nodes: MinimalGraphNode[];
+    edges: MinimalGraphEdge[];
+  } {
+    const nodes: MinimalGraphNode[] = [];
+    const edges: MinimalGraphEdge[] = [];
+
+    // 1. Generate Route Node
+    const pathPattern = window.location.pathname || "/";
+    const routeNodeId = `node:route:${pathPattern}`;
+    nodes.push({
+      id: routeNodeId,
+      type: "Route",
+      properties: { pathPattern }
+    });
+
+    // Find all annotated elements
+    const elements = container.querySelectorAll("[data-ve-id]");
+    if (elements.length === 0) {
+      return { nodes, edges };
+    }
+
+    // 2. Identify Page Node (using the file path of the first component element)
+    const firstVeId = elements[0].getAttribute("data-ve-id");
+    const parsedFirst = firstVeId ? this.parseVeId(firstVeId) : null;
+    const pageFilePath = parsedFirst ? parsedFirst.filePath : "src/app/page.tsx";
+    const pageNodeId = `node:page:${pageFilePath}`;
+
+    nodes.push({
+      id: pageNodeId,
+      type: "Page",
+      properties: { filePath: pageFilePath, routingType: "AppRouter" }
+    });
+
+    edges.push({
+      from: routeNodeId,
+      to: pageNodeId,
+      type: "RENDERS_PAGE"
+    });
+
+    // Keep track of created components to prevent duplicates
+    const createdComponents = new Set<string>();
+    const createdDbColumns = new Set<string>();
+
+    elements.forEach((el) => {
+      const veId = el.getAttribute("data-ve-id");
+      if (!veId) return;
+
+      const parsed = this.parseVeId(veId);
+      if (!parsed) return;
+
+      const { filePath, componentName, tagName, lineStart, colStart } = parsed;
+
+      // 3. Create Component Node if not already created
+      const componentNodeId = `node:component:${componentName}`;
+      if (!createdComponents.has(componentNodeId)) {
+        nodes.push({
+          id: componentNodeId,
+          type: "Component",
+          properties: {
+            name: componentName,
+            filePath,
+            isClientComponent: true,
+            isSensitive: el.getAttribute("data-ve-comp-sensitive") === "true",
+            isLocked: el.getAttribute("data-ve-comp-locked") === "true"
+          }
+        });
+        createdComponents.add(componentNodeId);
+      }
+
+      // 4. Create JSXNode Node
+      const isSensitiveAttr = el.getAttribute("data-ve-sensitive") === "true";
+      const isLockedAttr = el.getAttribute("data-ve-locked") === "true";
+      const jsxNodeId = `node:jsx:${componentName}:${tagName}:${lineStart}:${colStart}`;
+
+      nodes.push({
+        id: jsxNodeId,
+        type: "JSXNode",
+        properties: {
+          veId,
+          tagName,
+          lineStart,
+          filePath,
+          isSensitive: isSensitiveAttr,
+          isLocked: isLockedAttr
+        }
+      });
+
+      // Connect Component -> JSXNode
+      edges.push({
+        from: componentNodeId,
+        to: jsxNodeId,
+        type: "DECLARES_JSX"
+      });
+
+      // 5. Create DatabaseColumn Node & Edge if bindings exist
+      const dbTable = el.getAttribute("data-ve-db-table");
+      const dbColumn = el.getAttribute("data-ve-db-column");
+
+      if (dbTable && dbColumn) {
+        const dbNodeId = `node:database:${dbTable}:${dbColumn}`;
+        if (!createdDbColumns.has(dbNodeId)) {
+          nodes.push({
+            id: dbNodeId,
+            type: "DatabaseColumn",
+            properties: {
+              dbTable,
+              dbColumn,
+              isSensitive:
+                el.getAttribute("data-ve-db-sensitive") === "true" || dbColumn === "passwordHash",
+              isLocked: el.getAttribute("data-ve-db-locked") === "true"
+            }
+          });
+          createdDbColumns.add(dbNodeId);
+        }
+
+        // Connect JSXNode -> DatabaseColumn
+        edges.push({
+          from: jsxNodeId,
+          to: dbNodeId,
+          type: "BINDS_TO"
+        });
+      }
+    });
+
+    return { nodes, edges };
+  }
+}

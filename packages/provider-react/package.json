@@ -1,0 +1,33 @@
+{
+  "name": "@visualengine/provider-react",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run",
+    "lint": "eslint src/**/*.ts"
+  },
+  "dependencies": {
+    "@babel/core": "^7.24.6",
+    "@babel/generator": "^7.24.6",
+    "@babel/parser": "^7.24.6",
+    "@babel/traverse": "^7.24.6",
+    "@babel/types": "^7.24.6",
+    "@visualengine/graph-core": "workspace:*",
+    "@visualengine/shared": "workspace:*",
+    "@visualengine/types": "workspace:*",
+    "glob": "^10.4.1"
+  },
+  "devDependencies": {
+    "@babel/preset-react": "^7.29.7",
+    "@swc/core": "^1.15.43",
+    "@types/babel__core": "^7.20.5",
+    "@types/babel__generator": "^7.6.8",
+    "@types/babel__traverse": "^7.20.6",
+    "@visualengine/eslint-config": "workspace:*",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}

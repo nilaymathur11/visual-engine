@@ -1,0 +1,11 @@
+{
+  "name": "@visualengine/docs",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "echo 'Building docs skeleton...'"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

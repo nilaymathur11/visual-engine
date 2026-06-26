@@ -1,0 +1,18 @@
+{
+  "name": "@visualengine/shared",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "lint": "eslint src/**/*.ts"
+  },
+  "dependencies": {
+    "@visualengine/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@visualengine/eslint-config": "workspace:*",
+    "typescript": "^5.4.5"
+  }
+}

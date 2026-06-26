@@ -1,0 +1,48 @@
+import React from "react";
+import { useVisualEngine } from "../context/VisualEngineContext";
+import { AkgTreeVisualizer } from "./AkgTreeVisualizer";
+import { TelemetryLogger } from "./TelemetryLogger";
+import { SandboxStatusPanel } from "./SandboxStatusPanel";
+import { SelectedNodeInspector } from "./SelectedNodeInspector";
+
+export function Sidebar() {
+  const { mode } = useVisualEngine();
+
+  if (mode !== "edit") return null;
+
+  return (
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div
+        style={{
+          flex: "1 1 0%",
+          minHeight: 0,
+          padding: "20px",
+          display: "flex",
+          flexDirection: "column",
+          borderBottom: "1px solid #27272a",
+          overflow: "hidden"
+        }}
+      >
+        <h3
+          style={{
+            fontSize: "14px",
+            color: "#a1a1aa",
+            textTransform: "uppercase",
+            letterSpacing: "0.05em",
+            marginBottom: "12px"
+          }}
+        >
+          2. Live Application Knowledge Graph (AKG)
+        </h3>
+
+        <AkgTreeVisualizer />
+
+        <SelectedNodeInspector />
+
+        <SandboxStatusPanel />
+      </div>
+
+      <TelemetryLogger />
+    </div>
+  );
+}

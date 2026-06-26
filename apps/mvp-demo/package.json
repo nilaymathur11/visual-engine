@@ -1,0 +1,37 @@
+{
+  "name": "@visualengine/mvp-demo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@visualengine/core": "workspace:*",
+    "@visualengine/graph-core": "workspace:*",
+    "@visualengine/sdk-runtime": "workspace:*",
+    "@visualengine/shared": "workspace:*",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.24.6",
+    "@babel/preset-react": "^7.29.7",
+    "@babel/preset-typescript": "^7.29.7",
+    "@types/babel__core": "^7.20.5",
+    "@types/node": "^26.0.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@visualengine/eslint-config": "workspace:*",
+    "@visualengine/provider-react": "workspace:*",
+    "@vitejs/plugin-react": "^6.0.2",
+    "eslint": "^8.57.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.3",
+    "typescript": "^5.4.5",
+    "vite": "^8.1.0"
+  }
+}

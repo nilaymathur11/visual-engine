@@ -1,0 +1,48 @@
+# VisualEngine Compiler & Graph-Core Task List
+
+- `[x]` Setup Monorepo Workspace Infrastructure
+  - `[x]` Create root `package.json`
+  - `[x]` Create `pnpm-workspace.yaml`
+  - `[x]` Create `turbo.json`
+- `[x]` Implement `@visualengine/graph-core`
+  - `[x]` Create `packages/graph-core/package.json`
+  - `[x]` Create `packages/graph-core/tsconfig.json`
+  - `[x]` Create `packages/graph-core/src/types.ts` (Ontology Types)
+  - `[x]` Create `packages/graph-core/src/registry.ts` (Provider Registry)
+- `[x]` Implement `@visualengine/provider-react`
+  - `[x]` Create `packages/provider-react/package.json`
+  - `[x]` Create `packages/provider-react/tsconfig.json`
+  - `[x]` Create `packages/provider-react/src/parser.ts` (AST Compile Server Cache)
+  - `[x]` Create `packages/provider-react/src/provider.ts` (Babel Node Instrumenter)
+  - `[x]` Create `packages/provider-react/src/index.ts` (Main API Entrypoint)
+  - `[x]` Create `packages/provider-react/src/provider.test.ts` (Compiler Unit Tests)
+- `[x]` Configure ESLint & Prettier
+  - `[x]` Create `packages/config-eslint/package.json`
+  - `[x]` Create `packages/config-eslint/index.js`
+  - `[x]` Create `.prettierrc` and `.prettierignore` in root
+- `[x]` Configure Husky & Changesets
+  - `[x]` Create `.husky/pre-commit` hook
+  - `[x]` Create `.changeset/config.json`
+- `[x]` Configure Docker & CI/CD
+  - `[x]` Create `Dockerfile` and `docker-compose.yml`
+  - `[x]` Create `.github/workflows/ci.yml`
+- `[x]` Configure Shared Utilities & Logger
+  - `[x]` Create `packages/shared/package.json`
+  - `[x]` Create `packages/shared/tsconfig.json`
+  - `[x]` Create `packages/shared/src/logger.ts`
+- `[x]` Configure Documentation Workspace App
+  - `[x]` Create `apps/docs/package.json`
+  - `[x]` Create `apps/docs/tsconfig.json`
+- `[x]` Upgrade `@visualengine/provider-react` (Phase 1, Step 2)
+  - `[x]` Parse exports declarations in `packages/provider-react/src/provider.ts`
+  - `[x]` Create `packages/provider-react/src/swc-parser.ts` for SWC support
+- `[x]` Implement `@visualengine/provider-nextjs` (Phase 1, Step 2)
+  - `[x]` Create `packages/provider-nextjs/package.json`
+  - `[x]` Create `packages/provider-nextjs/tsconfig.json`
+  - `[x]` Create `packages/provider-nextjs/src/provider.ts`
+- `[x]` Verify build, linting, and run unit tests
+- `[x]` Implement DB Bindings, Sensitivity, and Guardrails (Phase 1, Step 3)
+  - `[x]` Extend `@visualengine/graph-core` ontology in `types.ts` & `registry.ts`
+  - `[x]` Update `@visualengine/provider-react` to extract sensitivity & DB references
+  - `[x]` Create `@visualengine/shared` guardrails validation logic in `guardrails.ts`
+  - `[x]` Write and verify tests for sensitive blocks and DB mutations

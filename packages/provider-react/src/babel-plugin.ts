@@ -1,0 +1,121 @@
+import { PluginObj } from "@babel/core";
+import * as t from "@babel/types";
+import * as path from "path";
+
+export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
+  return {
+    name: "visualengine-babel-instrumenter",
+    visitor: {
+      JSXOpeningElement(jsxPath, state: any) {
+        const filePath =
+          typeof relativeFilePath === "string" && relativeFilePath
+            ? relativeFilePath
+            : state.file?.opts?.filename || "unknown.tsx";
+        console.log("[Babel Plugin] Processing element in file:", filePath);
+        const relPath = path.isAbsolute(filePath)
+          ? path.relative(process.cwd(), filePath)
+          : filePath;
+
+        // Traverse upwards to find the parent Component function
+        let componentName = "AnonymousComponent";
+        let currentParent: any = jsxPath.parentPath;
+
+        while (currentParent) {
+          if (currentParent.isFunctionDeclaration() && currentParent.node.id) {
+            componentName = currentParent.node.id.name;
+            break;
+          }
+          if (currentParent.isVariableDeclarator() && t.isIdentifier(currentParent.node.id)) {
+            componentName = currentParent.node.id.name;
+            break;
+          }
+          if (currentParent.isClassDeclaration() && currentParent.node.id) {
+            componentName = currentParent.node.id.name;
+            break;
+          }
+          currentParent = currentParent.parentPath;
+        }
+
+        // Exclude elements inside local utility functions that do not start with Uppercase
+        if (!/^[A-Z]/.test(componentName)) {
+          return;
+        }
+
+        const tagNameNode = jsxPath.node.name;
+        let tagName = "element";
+        if (t.isJSXIdentifier(tagNameNode)) {
+          tagName = tagNameNode.name;
+        } else if (t.isJSXMemberExpression(tagNameNode)) {
+          const formatJSXMember = (node: t.JSXMemberExpression): string => {
+            const objName = t.isJSXIdentifier(node.object)
+              ? node.object.name
+              : formatJSXMember(node.object as t.JSXMemberExpression);
+            return `${objName}.${node.property.name}`;
+          };
+          tagName = formatJSXMember(tagNameNode);
+        }
+
+        const loc = jsxPath.node.loc;
+        const line = loc ? loc.start.line : 0;
+        const col = loc ? loc.start.column : 0;
+
+        const veId = `${relPath}:${componentName}:${tagName}:${line}:${col}`;
+
+        // Ensure we do not inject duplicate properties if already compiled
+        const hasId = jsxPath.node.attributes.some(
+          (attr) => t.isJSXAttribute(attr) && attr.name.name === "data-ve-id"
+        );
+        if (hasId) return;
+
+        // Auto-detect database bindings (e.g., db.user.username or draftDb.settings.bannerText)
+        let dbTable = "";
+        let dbColumn = "";
+
+        const scanForDbBindings = (node: any) => {
+          if (!node || typeof node !== "object") return;
+          if (t.isMemberExpression(node)) {
+            if (
+              t.isMemberExpression(node.object) &&
+              t.isIdentifier(node.object.object) &&
+              (node.object.object.name === "db" || node.object.object.name === "draftDb") &&
+              t.isIdentifier(node.object.property) &&
+              t.isIdentifier(node.property)
+            ) {
+              dbTable = node.object.property.name;
+              dbColumn = node.property.name;
+              return;
+            }
+          }
+          for (const key of Object.keys(node)) {
+            const val = node[key];
+            if (Array.isArray(val)) {
+              for (const item of val) {
+                scanForDbBindings(item);
+                if (dbTable) return;
+              }
+            } else if (val && typeof val === "object") {
+              scanForDbBindings(val);
+              if (dbTable) return;
+            }
+          }
+        };
+
+        // Scan the parent JSXElement (covering both attributes and children)
+        scanForDbBindings(jsxPath.parent);
+
+        // Inject dynamic tags
+        jsxPath.node.attributes.push(
+          t.jsxAttribute(t.jsxIdentifier("data-ve-id"), t.stringLiteral(veId)),
+          t.jsxAttribute(t.jsxIdentifier("data-ve-file"), t.stringLiteral(relPath))
+        );
+
+        if (dbTable && dbColumn) {
+          jsxPath.node.attributes.push(
+            t.jsxAttribute(t.jsxIdentifier("data-ve-db-table"), t.stringLiteral(dbTable)),
+            t.jsxAttribute(t.jsxIdentifier("data-ve-db-column"), t.stringLiteral(dbColumn))
+          );
+        }
+      }
+    }
+  };
+}

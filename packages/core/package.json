@@ -1,0 +1,28 @@
+{
+  "name": "@visualengine/core",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc && cp src/styles.css dist/styles.css",
+    "dev": "tsc -w"
+  },
+  "dependencies": {
+    "@visualengine/graph-core": "workspace:*",
+    "@visualengine/sdk-runtime": "workspace:*",
+    "@visualengine/shared": "workspace:*",
+    "@visualengine/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@visualengine/eslint-config": "workspace:*",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "typescript": "^5.4.5"
+  }
+}
