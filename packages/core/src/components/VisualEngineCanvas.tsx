@@ -6,7 +6,6 @@ import { HeaderToolbar } from "./HeaderToolbar";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { AIPopup } from "./AIPopup";
-import { DocsModal } from "./DocsModal";
 import { SelectionOverlay } from "./SelectionOverlay";
 
 interface VisualEngineCanvasProps {
@@ -32,6 +31,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     pushHistoryCommand,
     addLog,
     triggerConfirm,
+    mutateCode,
     isAiLoading,
     setIsAiLoading,
     aiPrompt,
@@ -52,7 +52,6 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
   const [isDraggingMarquee, setIsDraggingMarquee] = useState(false);
   const [marqueeStart, setMarqueeStart] = useState<{ x: number; y: number } | null>(null);
   const [marqueeEnd, setMarqueeEnd] = useState<{ x: number; y: number } | null>(null);
-  const [showDocs, setShowDocs] = useState(false);
 
   // Dynamic KAG Compiling Hook
   useEffect(() => {
@@ -563,6 +562,58 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         const node = graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId);
         if (!node) return;
 
+        let isCodeMutation = false;
+        let className: string | undefined;
+        let style: Record<string, unknown> | undefined;
+        let text: string | undefined;
+
+        if (promptLower.includes("class") || promptLower.includes("classname")) {
+          const classMatch = aiPrompt.match(/(?:class|classname)\s+(?:name\s+)?(?:to\s+)?['"]?([^'"]+)['"]?/i);
+          if (classMatch) {
+            className = classMatch[1].trim();
+            isCodeMutation = true;
+          }
+        }
+
+        if (promptLower.includes("text") || promptLower.includes("content") || promptLower.includes("write")) {
+          const textMatch = aiPrompt.match(/(?:text|content|write)\s+(?:to\s+)?['"]?([^'"]+)['"]?/i);
+          if (textMatch) {
+            text = textMatch[1].trim();
+            isCodeMutation = true;
+          }
+        }
+
+        if (promptLower.includes("style") || promptLower.includes("padding") || promptLower.includes("color") || promptLower.includes("background")) {
+          style = {};
+          if (promptLower.includes("color to")) {
+            const m = aiPrompt.match(/color to\s+['"]?([^'"]+)['"]?/i);
+            if (m) style.color = m[1].trim();
+          }
+          if (promptLower.includes("background to")) {
+            const m = aiPrompt.match(/background to\s+['"]?([^'"]+)['"]?/i);
+            if (m) style.backgroundColor = m[1].trim();
+          }
+          if (promptLower.includes("padding to")) {
+            const m = aiPrompt.match(/padding to\s+['"]?([^'"]+)['"]?/i);
+            if (m) style.padding = m[1].trim();
+          }
+          if (Object.keys(style).length > 0) {
+            isCodeMutation = true;
+          } else {
+            style = undefined;
+          }
+        }
+
+        if (isCodeMutation && node.properties.filePath && node.properties.veId) {
+          mutateCode(node.properties.filePath, node.properties.veId, { className, style, text }).then((ok) => {
+            if (ok) {
+              addLog("success", `[AI Code Optimizer] AST element overrides applied successfully.`);
+            }
+          });
+          success = true;
+          return;
+        }
+
         if (node.type === "Page") {
           let newBanner = draftDb.settings.bannerText;
           const oldBanner = newBanner;
@@ -668,7 +719,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", backgroundColor: "#0c0c0e" }}>
-      <TopBar onOpenDocs={() => setShowDocs(true)} />
+      <TopBar />
 
       <div style={{ display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }}>
         {/* Left Pane: Canvas container */}
@@ -763,8 +814,6 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         <Sidebar />
       </div>
 
-      {/* Docs Modal */}
-      <DocsModal isOpen={showDocs} onClose={() => setShowDocs(false)} />
     </div>
   );
 }

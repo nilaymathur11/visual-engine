@@ -7,14 +7,5 @@ export default defineConfig({
   plugins: [
     vitePlugin(),
     react()
-  ],
-  optimizeDeps: {
-    include: ["@visualengine/shared", "@visualengine/core", "@visualengine/sdk-runtime"],
-    exclude: ["pg", "ioredis"]
-  },
-  build: {
-    rollupOptions: {
-      external: ["pg", "ioredis"]
-    }
-  }
+  ]
 });

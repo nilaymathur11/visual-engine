@@ -16,6 +16,7 @@
     "@babel/parser": "^7.24.6",
     "@babel/traverse": "^7.24.6",
     "@babel/types": "^7.24.6",
+    "@visualengine/core": "workspace:*",
     "@visualengine/graph-core": "workspace:*",
     "@visualengine/shared": "workspace:*",
     "@visualengine/types": "workspace:*",

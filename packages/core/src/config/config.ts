@@ -17,6 +17,13 @@ export interface VisualEngineConfig {
     zoneIdEnvVar?: string;
     apiKeyEnvVar?: string;
   };
+  secretKeyEnvVar?: string;
+  git?: {
+    provider: "github" | "gitlab";
+    repoUrlEnvVar?: string;
+    branch?: string;
+    tokenEnvVar?: string;
+  };
 }
 
 let loadedConfig: VisualEngineConfig | null = null;
@@ -37,6 +44,7 @@ export function loadConfig(customConfig?: VisualEngineConfig): VisualEngineConfi
   // Fallback to safe defaults (small scale development mode)
   loadedConfig = {
     scale: "small",
+    secretKeyEnvVar: "VISUALENGINE_SECRET_KEY",
     shards: {
       default: {
         connectionStringEnvVar: "DATABASE_URL"

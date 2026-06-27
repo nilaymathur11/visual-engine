@@ -104,11 +104,51 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         // Scan the parent JSXElement (covering both attributes and children)
         scanForDbBindings(jsxPath.parent);
 
-        // Inject dynamic tags
-        jsxPath.node.attributes.push(
-          t.jsxAttribute(t.jsxIdentifier("data-ve-id"), t.stringLiteral(veId)),
-          t.jsxAttribute(t.jsxIdentifier("data-ve-file"), t.stringLiteral(relPath))
+        // 1. Build properties list for defaultProps object
+        const propsProperties: t.ObjectProperty[] = [];
+        jsxPath.node.attributes.forEach((attr) => {
+          if (t.isJSXAttribute(attr) && typeof attr.name.name === "string") {
+            const key = attr.name.name;
+            let val: t.Expression = t.booleanLiteral(true);
+            if (attr.value) {
+              if (t.isStringLiteral(attr.value)) {
+                val = attr.value;
+              } else if (t.isJSXExpressionContainer(attr.value)) {
+                if (!t.isJSXEmptyExpression(attr.value.expression)) {
+                  val = attr.value.expression;
+                }
+              }
+            }
+            propsProperties.push(t.objectProperty(t.stringLiteral(key), val));
+          }
+        });
+
+        const parentElement = jsxPath.parent as t.JSXElement;
+        let childrenExpression: t.Expression | null = null;
+        if (parentElement && parentElement.children && parentElement.children.length > 0) {
+          if (parentElement.children.length === 1 && t.isJSXText(parentElement.children[0])) {
+            childrenExpression = t.stringLiteral(parentElement.children[0].value.trim());
+          }
+        }
+        if (childrenExpression) {
+          propsProperties.push(t.objectProperty(t.stringLiteral("children"), childrenExpression));
+        }
+
+        // 2. Build _ve_getOverride call
+        const getOverrideCall = t.callExpression(
+          t.identifier("_ve_getOverride"),
+          [
+            t.stringLiteral(veId),
+            t.objectExpression(propsProperties)
+          ]
         );
+
+        // 3. Replace element attributes with spread and metadata
+        const metadataAttributes = [
+          t.jsxAttribute(t.jsxIdentifier("data-ve-id"), t.stringLiteral(veId)),
+          t.jsxAttribute(t.jsxIdentifier("data-ve-file"), t.stringLiteral(relPath)),
+          t.jsxSpreadAttribute(getOverrideCall)
+        ];
 
         if (dbTable && dbColumn) {
           const autoRecordId = `rec_${dbTable}`;
@@ -119,12 +159,26 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
                 ? "region_eu_west"
                 : "default";
 
-          jsxPath.node.attributes.push(
+          metadataAttributes.push(
             t.jsxAttribute(t.jsxIdentifier("data-ve-db-table"), t.stringLiteral(dbTable)),
             t.jsxAttribute(t.jsxIdentifier("data-ve-db-column"), t.stringLiteral(dbColumn)),
             t.jsxAttribute(t.jsxIdentifier("data-ve-db-record-id"), t.stringLiteral(autoRecordId)),
             t.jsxAttribute(t.jsxIdentifier("data-ve-db-shard-id"), t.stringLiteral(autoShardId))
           );
+        }
+
+        jsxPath.node.attributes = metadataAttributes;
+
+        // 4. Overwrite JSX children dynamic mapping
+        if (childrenExpression) {
+          parentElement.children = [
+            t.jsxExpressionContainer(
+              t.memberExpression(
+                getOverrideCall,
+                t.identifier("children")
+              )
+            )
+          ];
         }
       }
     }

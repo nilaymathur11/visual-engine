@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { CommandHistoryManager, JsonPatchOperation, applyPatches } from "./history";
+import { CommandHistoryManager, JsonPatchOperation, applyPatches } from "./history.js";
 
 export interface VESandboxContextType {
   historyManager: CommandHistoryManager;

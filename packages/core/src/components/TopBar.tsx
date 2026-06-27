@@ -9,7 +9,8 @@ import {
   Save,
   Sun,
   Moon,
-  BookOpen
+  BookOpen,
+  Globe
 } from "lucide-react";
 
 interface TopBarProps {
@@ -29,6 +30,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
     hasChanges,
     saveChanges,
     discardChanges,
+    publishChanges,
     graphNodes,
     setSelectedNodeId,
     setIntersectedNodes,
@@ -323,9 +325,9 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
           {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
         </button>
 
-        {mode === "edit" && onOpenDocs && (
+        {mode === "edit" && (
           <button
-            onClick={onOpenDocs}
+            onClick={() => window.open("/api/visualengine/docs", "_blank")}
             style={{
               backgroundColor: "transparent",
               color: "hsl(var(--text-main))",
@@ -394,6 +396,30 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
           </div>
         ) : (
           <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Changes synced</span>
+        )}
+
+        {mode === "edit" && (
+          <button
+            onClick={publishChanges}
+            style={{
+              backgroundColor: "#6366f1",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "6px",
+              padding: "5px 14px",
+              fontSize: "11px",
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              boxShadow: "0 0 10px rgba(99, 102, 241, 0.4)",
+              marginLeft: "10px"
+            }}
+          >
+            <Globe size={13} />
+            <span>Publish</span>
+          </button>
         )}
       </div>
     </header>

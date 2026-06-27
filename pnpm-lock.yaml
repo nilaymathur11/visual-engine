@@ -231,6 +231,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.6
         version: 8.20.0
+      '@visualengine/core':
+        specifier: workspace:*
+        version: link:../core
       '@visualengine/graph-core':
         specifier: workspace:*
         version: link:../graph-core

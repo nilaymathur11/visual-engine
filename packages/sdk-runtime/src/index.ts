@@ -1,8 +1,8 @@
-export { VESandboxContext, VESandboxBoundary, useVESandbox } from "./sandbox";
-export type { VESandboxContextType } from "./sandbox";
-export { CommandHistoryManager } from "./history";
-export type { JsonPatchOperation } from "./history";
-export { SecureChannel } from "./channel";
+export { VESandboxContext, VESandboxBoundary, useVESandbox } from "./sandbox.js";
+export type { VESandboxContextType } from "./sandbox.js";
+export { CommandHistoryManager } from "./history.js";
+export type { JsonPatchOperation } from "./history.js";
+export { SecureChannel } from "./channel.js";
 
 // Bootloader function that host app calls
 export function bootstrapVisualEngine() {
@@ -15,7 +15,7 @@ export function bootstrapVisualEngine() {
 
   if (isEditMode) {
     // Dynamic import to keep production tree-shakeable and inert
-    import("./engine")
+    import("./engine.js")
       .then(({ initEngine }) => {
         initEngine();
       })

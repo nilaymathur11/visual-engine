@@ -43,6 +43,8 @@ export interface LogEntry {
 export interface VisualEngineContextType {
   mode: "preview" | "edit";
   setMode: (mode: "preview" | "edit") => void;
+  secretKey: string | null;
+  setSecretKey: (key: string | null) => void;
   selectedRole: string;
   setSelectedRole: (role: string) => void;
   selectedNodeId: string | null;
@@ -96,4 +98,10 @@ export interface VisualEngineContextType {
   setShowAiPopup: (show: boolean) => void;
   aiPopupPosition: { x: number; y: number } | null;
   setAiPopupPosition: (pos: { x: number; y: number } | null) => void;
+  mutateCode: (
+    filePath: string,
+    veId: string,
+    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+  ) => Promise<boolean>;
+  publishChanges: () => void;
 }

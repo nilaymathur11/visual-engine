@@ -4,8 +4,10 @@ import type { UserContext } from "@visualengine/shared";
 import { VisualCommand, LogEntry } from "@visualengine/types";
 import { VisualEngineContext } from "./context/VisualEngineContext";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { AuthModal } from "./components/AuthModal";
 import { DbMutationRouter } from "./db-sync/DbMutationRouter";
 import { loadConfig, VisualEngineConfig } from "./config/config";
+import { setGlobalOverrides } from "./sync/OverrideHydrator";
 
 export interface VisualEngineProviderProps {
   children: React.ReactNode;
@@ -28,7 +30,21 @@ export function VisualEngineProvider({
 }: VisualEngineProviderProps) {
   // Initialize configuration
   const config = loadConfig(passedConfig);
-  const [mode, setMode] = useState<"preview" | "edit">("edit");
+  const [mode, setMode] = useState<"preview" | "edit">(
+    typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+      ? "edit"
+      : "preview"
+  );
+  const [localOverrides, setLocalOverridesState] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    setGlobalOverrides(localOverrides);
+  }, [localOverrides]);
+
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [secretKey, setSecretKey] = useState<string | null>(
+    typeof window !== "undefined" ? sessionStorage.getItem("ve_secret_key") : null
+  );
   const [selectedRole, setSelectedRole] = useState<string>("admin");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [intersectedNodes, setIntersectedNodes] = useState<string[]>([]);
@@ -82,6 +98,65 @@ export function VisualEngineProvider({
     message: "",
     onConfirm: () => {}
   });
+ 
+  // Trigger URL check and keyboard shortcuts for secure editing
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+      if (!isLocal) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("ve_edit") === "true") {
+          const storedKey = sessionStorage.getItem("ve_secret_key");
+          if (storedKey) {
+            setMode("edit");
+          } else {
+            setIsAuthModalOpen(true);
+          }
+        }
+      }
+    }
+  }, []);
+
+  const handleAuthenticate = async (key: string): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/visualengine/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secretKey: key })
+      });
+      const data = await res.json();
+      if (data.success) {
+        sessionStorage.setItem("ve_secret_key", key);
+        setSecretKey(key);
+        setMode("edit");
+        addLog("success", "[Security] Authorization granted. Visual Editor unlocked.");
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.code === "KeyV") {
+        e.preventDefault();
+        const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+        if (isLocal) {
+          setMode((m) => (m === "preview" ? "edit" : "preview"));
+        } else {
+          if (mode === "preview" && !secretKey) {
+            setIsAuthModalOpen(true);
+          } else {
+            setMode((m) => (m === "preview" ? "edit" : "preview"));
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mode, secretKey]);
 
   // Sync draft states on host updates and load configurations and database settings automatically
   useEffect(() => {
@@ -101,7 +176,10 @@ export function VisualEngineProvider({
         try {
           const dbRes = await fetch("/api/visualengine/db");
           const dbData = await dbRes.json();
-          setDraftDb(dbData);
+          setDraftDb({ user: dbData.user, settings: dbData.settings });
+          if (dbData.overrides) {
+            setLocalOverridesState(dbData.overrides);
+          }
           addLog("success", "[Database Router] Loaded live values from SQL Master database.");
         } catch (dbErr: any) {
           addLog("warn", `[Database Router] Fallback to client mock state: ${dbErr.message}`);
@@ -387,11 +465,80 @@ export function VisualEngineProvider({
     );
   };
 
+  const mutateCode = async (
+    filePath: string,
+    veId: string,
+    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+  ): Promise<boolean> => {
+    const updated = {
+      ...localOverrides,
+      [veId]: {
+        veId,
+        filePath,
+        status: "draft",
+        ...mutations
+      }
+    };
+    setLocalOverridesState(updated);
+
+    try {
+      const res = await fetch("/api/visualengine/mutate-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filePath,
+          veId,
+          ...mutations,
+          secretKey
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        addLog("success", `[AI Code Engine] Successfully saved draft edit for ${veId}.`);
+        return true;
+      } else {
+        addLog("error", `[AI Code Engine] Save failed: ${data.error}`);
+        return false;
+      }
+    } catch (err: any) {
+      addLog("error", `[AI Code Engine] Save request error: ${err.message}`);
+      return false;
+    }
+  };
+
+  const publishChanges = () => {
+    triggerConfirm(
+      "Publish Changes",
+      "Are you sure you want to publish all draft edits? This will commit the changes to your Git repository and reload the public production layout.",
+      async () => {
+        try {
+          const res = await fetch("/api/visualengine/publish", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ secretKey })
+          });
+          const data = await res.json();
+          if (data.success) {
+            addLog("success", "[Publisher] Production Git commit sent. Deploying overrides public.");
+            alert("Success! Your visual changes have been published to production.");
+          } else {
+            addLog("error", `[Publisher] Publishing failed: ${data.error}`);
+            alert(`Publishing failed: ${data.error}`);
+          }
+        } catch (err: any) {
+          addLog("error", `[Publisher] Publishing error: ${err.message}`);
+        }
+      }
+    );
+  };
+
   return (
     <VisualEngineContext.Provider
       value={{
         mode,
         setMode,
+        secretKey,
+        setSecretKey,
         selectedRole,
         setSelectedRole,
         selectedNodeId,
@@ -420,6 +567,8 @@ export function VisualEngineProvider({
         hasChanges,
         saveChanges,
         discardChanges,
+        mutateCode,
+        publishChanges,
         isAiLoading,
         setIsAiLoading,
         aiPrompt,
@@ -448,6 +597,12 @@ export function VisualEngineProvider({
         message={confirmModal.message}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onAuthenticate={handleAuthenticate}
       />
     </VisualEngineContext.Provider>
   );

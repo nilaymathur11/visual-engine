@@ -1,4 +1,4 @@
-import { SecureChannel } from "./channel";
+import { SecureChannel } from "./channel.js";
 
 export function initEngine() {
   console.log("[VisualEngine SDK Engine] Starting edit-mode developer engine...");

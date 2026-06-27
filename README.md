@@ -299,6 +299,16 @@ pnpm --filter @visualengine/mvp-demo dev
 - [x] Compile a mock Next.js application, instrument it, and verify the graph queries.
 - [x] Verify live compilation/operations inside the `mvp-demo` host website.
 
+### Phase 5 — Production Git-Sync & Dynamic Hot-Reload (Completed)
+
+- [x] Create standalone, premium visual documentation page (`docs.html`).
+- [x] Zero-login query parameters (`?ve_edit=true`) and keyboard shortcut (`Ctrl + Alt + V`) editor modes.
+- [x] Secure environment single secret key prompts (`AuthModal.tsx`) and API token check middleware.
+- [x] In-memory global AST/JSX override compiler interceptor (`_ve_getOverride(...)`).
+- [x] Programmatic repository GitSyncService committing layout modifications directly to GitHub.
+- [x] Automated post-install setup script editing Vite, Next.js, and Webpack configs automatically.
+- [x] Cleaned up all developer manual configs inside client projects.
+
 ---
 
 ## 8. High-Scale Distributed Sharding & Cache Invalidation (Netflix-Grade)
@@ -311,6 +321,7 @@ To define your scale topologies and configure database shard paths securely, pla
 ```json
 {
   "scale": "large",
+  "secretKeyEnvVar": "VISUALENGINE_SECRET_KEY",
   "shards": {
     "default": {
       "connectionStringEnvVar": "DATABASE_URL"
@@ -332,6 +343,12 @@ To define your scale topologies and configure database shard paths securely, pla
     "provider": "cloudflare",
     "zoneIdEnvVar": "CLOUDFLARE_ZONE_ID",
     "apiKeyEnvVar": "CLOUDFLARE_API_KEY"
+  },
+  "git": {
+    "provider": "github",
+    "repoUrlEnvVar": "GITHUB_REPO_URL",
+    "branch": "main",
+    "tokenEnvVar": "GITHUB_TOKEN"
   }
 }
 ```
