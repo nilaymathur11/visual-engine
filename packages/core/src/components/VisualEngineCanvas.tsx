@@ -4,7 +4,7 @@ import { RuntimeKagCompiler } from "../compiler";
 import { VisualEngineGuardrails } from "@visualengine/shared";
 import { HeaderToolbar } from "./HeaderToolbar";
 import { Sidebar } from "./Sidebar";
-import { BottomBar } from "./BottomBar";
+import { TopBar } from "./TopBar";
 import { AIPopup } from "./AIPopup";
 import { DocsModal } from "./DocsModal";
 import { SelectionOverlay } from "./SelectionOverlay";
@@ -563,6 +563,45 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         const node = graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId);
         if (!node) return;
 
+        if (node.type === "Page") {
+          let newBanner = draftDb.settings.bannerText;
+          const oldBanner = newBanner;
+          if (promptLower.includes("uppercase") || promptLower.includes("caps")) {
+            newBanner = String(newBanner).toUpperCase();
+          } else if (promptLower.includes("french")) {
+            newBanner = "Bienvenue sur visualengine-demo";
+          } else if (promptLower.includes("spanish")) {
+            newBanner = "Bienvenido a visualengine-demo";
+          } else {
+            newBanner = aiPrompt;
+          }
+          
+          const mutateSuccess = executeDbMutation("settings", "bannerText", newBanner, true);
+          if (mutateSuccess) {
+            pushHistoryCommand({
+              id: Math.random().toString(36).substr(2, 9),
+              type: "PROP_UPDATE",
+              targetVeId: node.id,
+              payload: { field: "bannerText", oldValue: oldBanner, newValue: newBanner }
+            });
+            
+            if (promptLower.includes("premium") || promptLower.includes("vip")) {
+              const oldPremium = draftDb.user.IsPremium;
+              executeDbMutation("user", "IsPremium", true, true);
+              pushHistoryCommand({
+                id: Math.random().toString(36).substr(2, 9),
+                type: "PROP_UPDATE",
+                targetVeId: "node:database:user:IsPremium",
+                payload: { field: "IsPremium", oldValue: oldPremium, newValue: true }
+              });
+            }
+            
+            success = true;
+            addLog("success", `[AI Page Optimizer] Completed page-wide AST and DB mutation overlays.`);
+          }
+          return;
+        }
+
         const guardrailResult = VisualEngineGuardrails.validateMutation(
           node,
           graphNodes,
@@ -628,100 +667,101 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
   };
 
   return (
-    <div style={{ display: "flex", flex: 1, overflow: "hidden", height: "100%" }}>
-      {/* Left Pane: Canvas container */}
-      <div
-        style={{
-          flex: mode === "edit" ? 1.2 : 1,
-          padding: "20px",
-          display: "flex",
-          flexDirection: "column",
-          borderRight: mode === "edit" ? "1px solid #27272a" : "none",
-          backgroundColor: "#0c0c0e"
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: "12px"
-          }}
-        >
-          <h3
-            style={{
-              fontSize: "14px",
-              color: "#a1a1aa",
-              textTransform: "uppercase",
-              letterSpacing: "0.05em"
-            }}
-          >
-            1. Live Webpage Canvas
-          </h3>
-          <span
-            style={{
-              fontSize: "12px",
-              color: "#00ffff",
-              background: "rgba(0, 255, 255, 0.08)",
-              padding: "2px 8px",
-              borderRadius: "4px"
-            }}
-          >
-            Active Port: 3000
-          </span>
-        </div>
+    <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", backgroundColor: "#0c0c0e" }}>
+      <TopBar onOpenDocs={() => setShowDocs(true)} />
 
+      <div style={{ display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }}>
+        {/* Left Pane: Canvas container */}
         <div
           style={{
-            flex: 1,
-            backgroundColor: "#ffffff",
-            borderRadius: "8px",
-            color: "#0f172a",
-            overflow: "hidden",
+            flex: mode === "edit" ? 1.2 : 1,
+            padding: "20px",
             display: "flex",
-            flexDirection: "column"
+            flexDirection: "column",
+            borderRight: mode === "edit" ? "1px solid #27272a" : "none",
+            backgroundColor: "#0c0c0e"
           }}
         >
-          {/* HeaderToolbar */}
-          <HeaderToolbar onOpenDocs={() => setShowDocs(true)} />
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "12px"
+            }}
+          >
+            <h3
+              style={{
+                fontSize: "14px",
+                color: "#a1a1aa",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em"
+              }}
+            >
+              1. Live Webpage Canvas
+            </h3>
+            <span
+              style={{
+                fontSize: "12px",
+                color: "#00ffff",
+                background: "rgba(0, 255, 255, 0.08)",
+                padding: "2px 8px",
+                borderRadius: "4px"
+              }}
+            >
+              Active Port: 3000
+            </span>
+          </div>
 
           <div
-            ref={canvasRef}
-            onMouseDown={handleCanvasMouseDown}
-            onMouseMove={handleCanvasMouseMove}
-            onMouseLeave={handleCanvasMouseLeave}
             style={{
               flex: 1,
-              padding: "30px",
-              background: "#ffffff",
-              overflow: "auto",
-              position: "relative",
-              cursor: mode === "edit" ? "crosshair" : "default",
-              userSelect: mode === "edit" ? "none" : "auto"
+              backgroundColor: "#ffffff",
+              borderRadius: "8px",
+              color: "#0f172a",
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column"
             }}
           >
-            <SelectionOverlay
-              hoveredRect={hoveredRect}
-              selectedRects={selectedRects}
-              isDraggingMarquee={isDraggingMarquee}
-              marqueeStart={marqueeStart}
-              marqueeEnd={marqueeEnd}
-              canvasRef={canvasRef}
-              handleDragStart={handleDragStart}
-            />
+            {/* HeaderToolbar */}
+            <HeaderToolbar />
 
-            <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
+            <div
+              ref={canvasRef}
+              onMouseDown={handleCanvasMouseDown}
+              onMouseMove={handleCanvasMouseMove}
+              onMouseLeave={handleCanvasMouseLeave}
+              style={{
+                flex: 1,
+                padding: "30px",
+                background: "#ffffff",
+                overflow: "auto",
+                position: "relative",
+                cursor: mode === "edit" ? "crosshair" : "default",
+                userSelect: mode === "edit" ? "none" : "auto"
+              }}
+            >
+              <SelectionOverlay
+                hoveredRect={hoveredRect}
+                selectedRects={selectedRects}
+                isDraggingMarquee={isDraggingMarquee}
+                marqueeStart={marqueeStart}
+                marqueeEnd={marqueeEnd}
+                canvasRef={canvasRef}
+                handleDragStart={handleDragStart}
+              />
 
-            {children}
+              <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
+
+              {children}
+            </div>
           </div>
         </div>
+
+        {/* Right Pane: Graph visualizer drawer */}
+        <Sidebar />
       </div>
-
-      {/* Right Pane: Graph visualizer drawer */}
-      <Sidebar />
-
-      {/* Floating Save/Discard transaction bar */}
-      <BottomBar />
 
       {/* Docs Modal */}
       <DocsModal isOpen={showDocs} onClose={() => setShowDocs(false)} />

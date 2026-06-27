@@ -1,57 +1,12 @@
-import { useState, useEffect } from "react";
 import { VisualEngine, useVisualEngine } from "@visualengine/core";
 import { bootstrapVisualEngine } from "@visualengine/sdk-runtime";
 
 // Initialize SDK Loader gate
 bootstrapVisualEngine();
 
-// -------------------------------------------------------------
-// Mock Database State (Visual Engine Live Sync Simulation)
-// -------------------------------------------------------------
-interface MockDB {
-  user: {
-    username: string;
-    IsPremium: boolean;
-    role: string;
-  };
-  settings: {
-    bannerText: string;
-  };
-}
-
-const INITIAL_DB: MockDB = {
-  user: {
-    username: "nilay_mathur",
-    IsPremium: false,
-    role: "User"
-  },
-  settings: {
-    bannerText: "Welcome to visualengine-demo"
-  }
-};
-
 export default function App() {
-  // Persisted Database State (synced to LocalStorage)
-  const [db, setDb] = useState<MockDB>(() => {
-    const stored = localStorage.getItem("ve_mock_db");
-    return stored ? JSON.parse(stored) : INITIAL_DB;
-  });
-
-  const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>(() => {
-    const stored = localStorage.getItem("ve_offsets");
-    return stored ? JSON.parse(stored) : {};
-  });
-
-  useEffect(() => {
-    localStorage.setItem("ve_mock_db", JSON.stringify(db));
-  }, [db]);
-
-  useEffect(() => {
-    localStorage.setItem("ve_offsets", JSON.stringify(offsets));
-  }, [offsets]);
-
   return (
-    <VisualEngine db={db} setDb={setDb} offsets={offsets} setOffsets={setOffsets}>
+    <VisualEngine>
       <InnerApp />
     </VisualEngine>
   );

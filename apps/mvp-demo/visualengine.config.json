@@ -1,0 +1,19 @@
+{
+  "scale": "small",
+  "shards": {
+    "default": {
+      "connectionStringEnvVar": "DATABASE_URL"
+    }
+  },
+  "cache": {
+    "enabled": false,
+    "provider": "redis",
+    "redisUrlEnvVar": "REDIS_URL"
+  },
+  "cdn": {
+    "enabled": false,
+    "provider": "cloudflare",
+    "zoneIdEnvVar": "CLOUDFLARE_ZONE_ID",
+    "apiKeyEnvVar": "CLOUDFLARE_API_KEY"
+  }
+}

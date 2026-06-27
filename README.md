@@ -298,3 +298,72 @@ pnpm --filter @visualengine/mvp-demo dev
 
 - [x] Compile a mock Next.js application, instrument it, and verify the graph queries.
 - [x] Verify live compilation/operations inside the `mvp-demo` host website.
+
+---
+
+## 8. High-Scale Distributed Sharding & Cache Invalidation (Netflix-Grade)
+
+VisualEngine includes a production-ready write-through database router and cache invalidation pipeline designed to scale to massive microservice architectures.
+
+### Setup Configurations: `visualengine.config.json`
+To define your scale topologies and configure database shard paths securely, place a `visualengine.config.json` file at the root of your application project folder:
+
+```json
+{
+  "scale": "large",
+  "shards": {
+    "default": {
+      "connectionStringEnvVar": "DATABASE_URL"
+    },
+    "region_us_east": {
+      "connectionStringEnvVar": "DATABASE_URL_REGION_US_EAST"
+    },
+    "region_eu_west": {
+      "connectionStringEnvVar": "DATABASE_URL_REGION_EU_WEST"
+    }
+  },
+  "cache": {
+    "enabled": true,
+    "provider": "redis",
+    "redisUrlEnvVar": "REDIS_URL"
+  },
+  "cdn": {
+    "enabled": true,
+    "provider": "cloudflare",
+    "zoneIdEnvVar": "CLOUDFLARE_ZONE_ID",
+    "apiKeyEnvVar": "CLOUDFLARE_API_KEY"
+  }
+}
+```
+
+### Twelve-Factor Secret Resolution
+To prevent credentials leakages, **never write database passwords, tokens, or API keys in configuration files**. Instead:
+1. Map configuration keys to **environment variable reference names** (e.g. `"connectionStringEnvVar": "DATABASE_URL_REGION_US_EAST"`).
+2. Set these variables dynamically in your server environments. The engine resolves values via safe `process.env` lookups at runtime.
+
+### Backwards Compatibility (Single DB & Small Projects)
+For smaller projects (like our `mvp-demo` app), this feature works **out of the box with zero configuration**:
+- If no configurations are specified, the router defaults to your local primary pool (`DATABASE_URL` fallback).
+- If Redis and Cloudflare environment keys are absent, the invalidation processes log eviction cycles transparently to the console logger, allowing seamless local development.
+
+### How to Pass Config in React Code
+Simply pass the configurations schema object as a prop to the visual editor context wrapper:
+```tsx
+import { VisualEngine } from "@visualengine/core";
+import visualConfig from "./visualengine.config.json";
+
+export default function App() {
+  return (
+    <VisualEngine 
+      db={db} 
+      setDb={setDb} 
+      offsets={offsets} 
+      setOffsets={setOffsets}
+      config={visualConfig}
+    >
+      <InnerApp />
+    </VisualEngine>
+  );
+}
+```
+

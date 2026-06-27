@@ -1,0 +1,401 @@
+import React, { useState, useEffect } from "react";
+import { useVisualEngine } from "../context/VisualEngineContext";
+import {
+  Undo2,
+  Redo2,
+  FileText,
+  AlertTriangle,
+  RotateCcw,
+  Save,
+  Sun,
+  Moon,
+  BookOpen
+} from "lucide-react";
+
+interface TopBarProps {
+  onOpenDocs?: () => void;
+}
+
+export function TopBar({ onOpenDocs }: TopBarProps) {
+  const {
+    mode,
+    setMode,
+    selectedRole,
+    setSelectedRole,
+    undoStack,
+    redoStack,
+    handleUndo,
+    handleRedo,
+    hasChanges,
+    saveChanges,
+    discardChanges,
+    graphNodes,
+    setSelectedNodeId,
+    setIntersectedNodes,
+    setShowAiPopup,
+    setAiPopupPosition,
+    setPopupPositionMode,
+    setIsLexicalEdit,
+    addLog
+  } = useVisualEngine();
+
+  // Dark/Light Mode state
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    if (typeof window !== "undefined") {
+      return document.documentElement.classList.contains("light") ? "light" : "dark";
+    }
+    return "dark";
+  });
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("ve_theme");
+    if (savedTheme === "light") {
+      document.documentElement.classList.add("light");
+      setTheme("light");
+    } else {
+      document.documentElement.classList.remove("light");
+      setTheme("dark");
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    setTheme(nextTheme);
+    if (nextTheme === "light") {
+      document.documentElement.classList.add("light");
+      localStorage.setItem("ve_theme", "light");
+    } else {
+      document.documentElement.classList.remove("light");
+      localStorage.setItem("ve_theme", "dark");
+    }
+    addLog("info", `Switched theme to ${nextTheme} mode.`);
+  };
+
+  const handleSelectPage = () => {
+    const pageNode = graphNodes.find((n) => n.type === "Page");
+    if (pageNode) {
+      setSelectedNodeId(pageNode.id);
+      setIntersectedNodes([pageNode.id]);
+      setShowAiPopup(true);
+      setPopupPositionMode("below");
+      setAiPopupPosition({ x: window.innerWidth / 2 - 140, y: 60 });
+      setIsLexicalEdit(false);
+      addLog("info", "Selected full page workspace node.");
+    } else {
+      addLog("error", "No active Page node discovered in AST.");
+    }
+  };
+
+  return (
+    <header
+      style={{
+        height: "48px",
+        background: "var(--tg-header-bg, rgba(10, 10, 12, 0.95))",
+        backdropFilter: "blur(12px)",
+        borderBottom: "1px solid hsl(var(--border))",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "0 20px",
+        color: "hsl(var(--text-main))",
+        zIndex: 1000,
+        userSelect: "none"
+      }}
+    >
+      {/* Left Section: Branding, Mode & Role selectors */}
+      <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span style={{ fontSize: "16px", color: "hsl(var(--accent-cyan))" }}>⚡</span>
+          <span
+            style={{
+              fontSize: "14px",
+              fontWeight: 800,
+              letterSpacing: "0.05em",
+              background: "linear-gradient(to right, hsl(var(--accent-cyan)), hsl(var(--primary)))",
+              WebkitBackgroundClip: "text",
+              WebkitTextFillColor: "transparent"
+            }}
+          >
+            VisualEngine Studio
+          </span>
+        </div>
+
+        <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+
+        {/* Mode toggle */}
+        <div
+          style={{
+            display: "flex",
+            background: "rgba(255, 255, 255, 0.05)",
+            borderRadius: "6px",
+            padding: "2px",
+            gap: "2px",
+            border: "1px solid hsl(var(--border))"
+          }}
+        >
+          <button
+            onClick={() => setMode("preview")}
+            style={{
+              padding: "3px 10px",
+              fontSize: "11px",
+              fontWeight: 600,
+              borderRadius: "4px",
+              border: "none",
+              cursor: "pointer",
+              backgroundColor: mode === "preview" ? "rgba(255, 255, 255, 0.1)" : "transparent",
+              color: mode === "preview" ? "hsl(var(--text-main))" : "hsl(var(--text-muted))",
+              transition: "all 0.2s"
+            }}
+          >
+            Preview
+          </button>
+          <button
+            onClick={() => setMode("edit")}
+            style={{
+              padding: "3px 10px",
+              fontSize: "11px",
+              fontWeight: 600,
+              borderRadius: "4px",
+              border: "none",
+              cursor: "pointer",
+              backgroundColor: mode === "edit" ? "hsl(var(--primary))" : "transparent",
+              color: "#ffffff",
+              transition: "all 0.2s"
+            }}
+          >
+            Edit Mode
+          </button>
+        </div>
+
+        {/* Role dropdown */}
+        {mode === "edit" && (
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Role:</span>
+            <select
+              value={selectedRole}
+              onChange={(e) => setSelectedRole(e.target.value)}
+              style={{
+                backgroundColor: "rgba(255, 255, 255, 0.05)",
+                border: "1px solid hsl(var(--border))",
+                borderRadius: "4px",
+                padding: "2px 6px",
+                color: "hsl(var(--text-main))",
+                fontSize: "11px",
+                outline: "none",
+                cursor: "pointer"
+              }}
+            >
+              <option value="Guest">Guest</option>
+              <option value="User">User</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* Center Section: Core Actions (Undo/Redo & Select Page) */}
+      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        {mode === "edit" && (
+          <>
+            <div
+              style={{
+                display: "flex",
+                background: "rgba(255, 255, 255, 0.03)",
+                border: "1px solid hsl(var(--border))",
+                borderRadius: "6px",
+                padding: "2px",
+                gap: "2px"
+              }}
+            >
+              <button
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                style={{
+                  backgroundColor: "transparent",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "4px 8px",
+                  color: undoStack.length === 0 ? "rgba(255,255,255,0.2)" : "hsl(var(--text-main))",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: undoStack.length === 0 ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  transition: "background 0.2s"
+                }}
+                onMouseOver={(e) => {
+                  if (undoStack.length > 0) e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)";
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.backgroundColor = "transparent";
+                }}
+                title="Undo change (⌘Z)"
+              >
+                <Undo2 size={13} />
+                <span>Undo</span>
+              </button>
+              <div style={{ width: "1px", background: "hsl(var(--border))", margin: "2px 0" }}></div>
+              <button
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                style={{
+                  backgroundColor: "transparent",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "4px 8px",
+                  color: redoStack.length === 0 ? "rgba(255,255,255,0.2)" : "hsl(var(--text-main))",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: redoStack.length === 0 ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  transition: "background 0.2s"
+                }}
+                onMouseOver={(e) => {
+                  if (redoStack.length > 0) e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)";
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.backgroundColor = "transparent";
+                }}
+                title="Redo change (⌘⇧Z)"
+              >
+                <span>Redo</span>
+                <Redo2 size={13} />
+              </button>
+            </div>
+
+            <button
+              onClick={handleSelectPage}
+              style={{
+                backgroundColor: "rgba(255, 255, 255, 0.03)",
+                border: "1px solid hsl(var(--border))",
+                borderRadius: "6px",
+                padding: "5px 12px",
+                color: "hsl(var(--text-main))",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                transition: "all 0.2s"
+              }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)";
+                e.currentTarget.style.borderColor = "hsl(var(--accent-cyan))";
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.03)";
+                e.currentTarget.style.borderColor = "hsl(var(--border))";
+              }}
+            >
+              <FileText size={13} />
+              <span>Select Entire Page</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Right Section: Theme Toggle & Transaction controls */}
+      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        {/* Dark/Light mode selector */}
+        <button
+          onClick={toggleTheme}
+          style={{
+            background: "rgba(255, 255, 255, 0.03)",
+            border: "1px solid hsl(var(--border))",
+            borderRadius: "6px",
+            width: "28px",
+            height: "28px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "hsl(var(--text-main))",
+            cursor: "pointer",
+            transition: "background 0.2s"
+          }}
+          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)")}
+          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.03)")}
+          title={theme === "dark" ? "Switch to Light Mode" : "Switch to Night Mode"}
+        >
+          {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+        </button>
+
+        {mode === "edit" && onOpenDocs && (
+          <button
+            onClick={onOpenDocs}
+            style={{
+              backgroundColor: "transparent",
+              color: "hsl(var(--text-main))",
+              border: "1px solid hsl(var(--border))",
+              borderRadius: "6px",
+              padding: "5px 10px",
+              fontSize: "11px",
+              fontWeight: 600,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              transition: "background 0.2s"
+            }}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)")}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+          >
+            <BookOpen size={13} />
+            <span>Docs</span>
+          </button>
+        )}
+
+        <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+
+        {hasChanges && mode === "edit" ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <span style={{ fontSize: "11px", color: "hsl(var(--accent-cyan))", display: "flex", alignItems: "center", gap: "4px" }}>
+              <AlertTriangle size={13} />
+              <span>Unsaved draft</span>
+            </span>
+            <button
+              onClick={discardChanges}
+              style={{
+                backgroundColor: "transparent",
+                color: "hsl(var(--accent-red))",
+                border: "1px solid rgba(244, 63, 94, 0.4)",
+                borderRadius: "6px",
+                padding: "5px 12px",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              Discard
+            </button>
+            <button
+              onClick={saveChanges}
+              style={{
+                backgroundColor: "hsl(var(--primary))",
+                color: "#ffffff",
+                border: "none",
+                borderRadius: "6px",
+                padding: "5px 14px",
+                fontSize: "11px",
+                fontWeight: 700,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+                boxShadow: "0 0 10px hsl(var(--primary) / 0.4)"
+              }}
+            >
+              <Save size={13} />
+              <span>Save</span>
+            </button>
+          </div>
+        ) : (
+          <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Changes synced</span>
+        )}
+      </div>
+    </header>
+  );
+}

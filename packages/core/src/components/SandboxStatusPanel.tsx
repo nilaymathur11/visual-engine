@@ -1,5 +1,6 @@
 import React from "react";
 import { useVESandbox } from "@visualengine/sdk-runtime";
+import { FlaskConical, ShieldCheck, Play, Undo2, Redo2 } from "lucide-react";
 
 export function SandboxStatusPanel() {
   const sandbox = useVESandbox();
@@ -14,11 +15,11 @@ export function SandboxStatusPanel() {
         borderRadius: "8px",
         background: "rgba(99, 102, 241, 0.05)",
         border: "1px dashed rgba(99, 102, 241, 0.3)",
-        color: "#ffffff"
+        color: "hsl(var(--text-main))"
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
-        <span style={{ fontSize: "14px" }}>🧪</span>
+        <FlaskConical size={14} style={{ color: "#818cf8" }} />
         <h4 style={{ color: "#818cf8", margin: 0, fontSize: "13px", fontWeight: 700 }}>
           VESandboxBoundary Active Interceptor
         </h4>
@@ -27,19 +28,24 @@ export function SandboxStatusPanel() {
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: "6px",
+          gap: "8px",
           fontSize: "11px",
-          color: "#a1a1aa"
+          color: "hsl(var(--text-muted))"
         }}
       >
-        <div>
-          Sandbox Db Banner: <strong style={{ color: "#ffffff" }}>{sandbox.db.settings.bannerText}</strong>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <span>Sandbox Db Banner:</span>
+          <strong style={{ color: "hsl(var(--text-main))" }}>{sandbox.db.settings.bannerText}</strong>
         </div>
-        <div>
-          Handshake Status:{" "}
-          <strong style={{ color: "#34d399" }}>SECURE HANDSHAKE SUCCESSFUL</strong>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span>Handshake Status:</span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "hsl(var(--accent-green))", fontWeight: "bold" }}>
+            <ShieldCheck size={12} />
+            <span>SECURE SUCCESSFUL</span>
+          </span>
         </div>
-        <div style={{ display: "flex", gap: "8px", marginTop: "6px" }}>
+        
+        <div style={{ display: "flex", gap: "6px", marginTop: "6px" }}>
           <button
             onClick={() =>
               sandbox.applyMutation({
@@ -57,48 +63,62 @@ export function SandboxStatusPanel() {
               cursor: "pointer",
               fontSize: "10px",
               fontWeight: 600,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
               transition: "background 0.2s"
             }}
             onMouseOver={(e) => (e.currentTarget.style.background = "#4338ca")}
             onMouseOut={(e) => (e.currentTarget.style.background = "#4f46e5")}
           >
-            Apply SDK Mutation
+            <Play size={10} />
+            <span>Apply SDK Mutation</span>
           </button>
+          
           <button
             onClick={() => sandbox.undo()}
             style={{
               padding: "4px 8px",
-              background: "#27272a",
-              color: "#e4e4e7",
-              border: "1px solid #3f3f46",
+              background: "rgba(255, 255, 255, 0.05)",
+              color: "hsl(var(--text-main))",
+              border: "1px solid hsl(var(--border))",
               borderRadius: "4px",
               cursor: "pointer",
               fontSize: "10px",
               fontWeight: 600,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
               transition: "background 0.2s"
             }}
-            onMouseOver={(e) => (e.currentTarget.style.background = "#3f3f46")}
-            onMouseOut={(e) => (e.currentTarget.style.background = "#27272a")}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)")}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.05)")}
           >
-            SDK Undo
+            <Undo2 size={10} />
+            <span>Undo</span>
           </button>
+          
           <button
             onClick={() => sandbox.redo()}
             style={{
               padding: "4px 8px",
-              background: "#27272a",
-              color: "#e4e4e7",
-              border: "1px solid #3f3f46",
+              background: "rgba(255, 255, 255, 0.05)",
+              color: "hsl(var(--text-main))",
+              border: "1px solid hsl(var(--border))",
               borderRadius: "4px",
               cursor: "pointer",
               fontSize: "10px",
               fontWeight: 600,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
               transition: "background 0.2s"
             }}
-            onMouseOver={(e) => (e.currentTarget.style.background = "#3f3f46")}
-            onMouseOut={(e) => (e.currentTarget.style.background = "#27272a")}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)")}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.05)")}
           >
-            SDK Redo
+            <span>Redo</span>
+            <Redo2 size={10} />
           </button>
         </div>
       </div>

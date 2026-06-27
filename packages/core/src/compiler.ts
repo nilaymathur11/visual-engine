@@ -134,6 +134,8 @@ export class RuntimeKagCompiler {
             properties: {
               dbTable,
               dbColumn,
+              dbRecordId: el.getAttribute("data-ve-db-record-id") || "rec_10293",
+              dbShardId: el.getAttribute("data-ve-db-shard-id") || "region_us_east",
               isSensitive:
                 el.getAttribute("data-ve-db-sensitive") === "true" || dbColumn === "passwordHash",
               isLocked: el.getAttribute("data-ve-db-locked") === "true"

@@ -6,7 +6,7 @@ interface DocsModalProps {
 }
 
 export function DocsModal({ isOpen, onClose }: DocsModalProps) {
-  const [activeTab, setActiveTab] = useState<"setup" | "ast" | "akg" | "editor">("setup");
+  const [activeTab, setActiveTab] = useState<"setup" | "ast" | "akg" | "editor" | "config">("setup");
 
   if (!isOpen) return null;
 
@@ -165,6 +165,23 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
             >
               ✏️ Interactive Editor
             </button>
+            <button
+              onClick={() => setActiveTab("config")}
+              style={{
+                textAlign: "left",
+                padding: "10px 12px",
+                borderRadius: "6px",
+                border: "none",
+                cursor: "pointer",
+                fontSize: "12px",
+                fontWeight: 600,
+                backgroundColor: activeTab === "config" ? "hsl(var(--primary))" : "transparent",
+                color: activeTab === "config" ? "#ffffff" : "#a1a1aa",
+                transition: "all 0.2s"
+              }}
+            >
+              ⚙️ Scaling & Topology
+            </button>
           </div>
 
           {/* Tab Contents Panel */}
@@ -294,6 +311,46 @@ export default function App() {
                     <strong>Draft Transaction buffer</strong>: All mutations and layout offsets are buffered in draft states (<code>draftDb</code> and <code>draftOffsets</code>) until you explicitly click **Save Changes** at the bottom bar.
                   </li>
                 </ul>
+              </div>
+            )}
+
+            {activeTab === "config" && (
+              <div>
+                <h4 style={{ color: "hsl(var(--accent-cyan))", fontSize: "15px", margin: "0 0 10px 0", fontWeight: 700 }}>
+                  ⚙️ Scaling Topologies & Secrets Resolution
+                </h4>
+                <p style={{ margin: "0 0 12px 0" }}>
+                  To scale VisualEngine from a single local database (MVP) up to a massive sharded database and cache architecture (Netflix-scale), declare configurations in <code>visualengine.config.json</code>:
+                </p>
+                <pre style={{
+                  backgroundColor: "rgba(0, 0, 0, 0.4)",
+                  padding: "10px",
+                  borderRadius: "6px",
+                  fontSize: "11px",
+                  color: "#d4d4d8",
+                  overflowX: "auto",
+                  margin: "0 0 12px 0",
+                  border: "1px solid #27272a"
+                }}>
+{`{
+  "scale": "large",
+  "shards": {
+    "region_us_east": {
+      "connectionStringEnvVar": "DATABASE_URL_REGION_US_EAST"
+    }
+  },
+  "cache": {
+    "enabled": true,
+    "provider": "redis",
+    "redisUrlEnvVar": "REDIS_URL"
+  }
+}`}
+                </pre>
+                <p style={{ margin: "0 0 12px 0" }}>
+                  <strong>Twelve-Factor Secrets Safety:</strong>
+                  <br />
+                  Never write raw connection passwords or tokens in configuration files. Instead, set environment variables (e.g. <code>DATABASE_URL_REGION_US_EAST</code>, <code>REDIS_URL</code>) in your server environments. The engine resolves them dynamically via <code>process.env</code> lookup.
+                </p>
               </div>
             )}
           </div>

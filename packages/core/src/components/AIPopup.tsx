@@ -288,7 +288,9 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             }}
           >
             <span style={{ fontSize: "11px", fontWeight: 700, color: "#00ffff" }}>
-              AI Agent Selection ({intersectedNodes.length})
+              {intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
+                ? "🌐 AI Page-Wide Optimizer"
+                : `AI Agent Selection (${intersectedNodes.length})`}
             </span>
             <button
               onClick={() => {
@@ -309,12 +311,18 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           </div>
 
           <div style={{ fontSize: "10px", color: "#a1a1aa" }}>
-            Selected: {intersectedNodes.map((id) => id.replace("node:", "")).join(", ")}
+            {intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
+              ? "Targeting entire page layout & database schemas"
+              : `Selected: ${intersectedNodes.map((id) => id.replace("node:", "")).join(", ")}`}
           </div>
 
           <input
             type="text"
-            placeholder="Ask AI to modify selection..."
+            placeholder={
+              intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
+                ? "Ask AI to redesign page (e.g. translate, capitalize)..."
+                : "Ask AI to modify selection..."
+            }
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             onKeyDown={(e) => {

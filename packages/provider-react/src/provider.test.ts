@@ -64,8 +64,12 @@ describe("VisualEngine Compiler tests", () => {
 
     expect(result?.code).toContain('"data-ve-db-table": "settings"');
     expect(result?.code).toContain('"data-ve-db-column": "bannerText"');
+    expect(result?.code).toContain('"data-ve-db-record-id": "rec_settings"');
+    expect(result?.code).toContain('"data-ve-db-shard-id": "region_us_east"');
     expect(result?.code).toContain('"data-ve-db-table": "user"');
     expect(result?.code).toContain('"data-ve-db-column": "IsPremium"');
+    expect(result?.code).toContain('"data-ve-db-record-id": "rec_user"');
+    expect(result?.code).toContain('"data-ve-db-shard-id": "region_eu_west"');
   });
 
   it("should parse component structure and compile metadata nodes and edges via Provider", async () => {

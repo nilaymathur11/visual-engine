@@ -110,9 +110,19 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         );
 
         if (dbTable && dbColumn) {
+          const autoRecordId = `rec_${dbTable}`;
+          const autoShardId =
+            dbTable === "settings"
+              ? "region_us_east"
+              : dbTable === "user"
+                ? "region_eu_west"
+                : "default";
+
           jsxPath.node.attributes.push(
             t.jsxAttribute(t.jsxIdentifier("data-ve-db-table"), t.stringLiteral(dbTable)),
-            t.jsxAttribute(t.jsxIdentifier("data-ve-db-column"), t.stringLiteral(dbColumn))
+            t.jsxAttribute(t.jsxIdentifier("data-ve-db-column"), t.stringLiteral(dbColumn)),
+            t.jsxAttribute(t.jsxIdentifier("data-ve-db-record-id"), t.stringLiteral(autoRecordId)),
+            t.jsxAttribute(t.jsxIdentifier("data-ve-db-shard-id"), t.stringLiteral(autoShardId))
           );
         }
       }

@@ -1,0 +1,25 @@
+{
+  "scale": "small",
+  "shards": {
+    "default": {
+      "connectionStringEnvVar": "DATABASE_URL"
+    },
+    "region_us_east": {
+      "connectionStringEnvVar": "DATABASE_URL_REGION_US_EAST"
+    },
+    "region_eu_west": {
+      "connectionStringEnvVar": "DATABASE_URL_REGION_EU_WEST"
+    }
+  },
+  "cache": {
+    "enabled": false,
+    "provider": "redis",
+    "redisUrlEnvVar": "REDIS_URL"
+  },
+  "cdn": {
+    "enabled": false,
+    "provider": "cloudflare",
+    "zoneIdEnvVar": "CLOUDFLARE_ZONE_ID",
+    "apiKeyEnvVar": "CLOUDFLARE_API_KEY"
+  }
+}

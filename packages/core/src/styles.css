@@ -240,3 +240,22 @@
   color: #ffffff;
   box-shadow: 0 0 10px hsl(var(--primary) / 0.4);
 }
+
+/* Antigravity Light Theme Custom Overrides */
+:root.light {
+  --bg-main: 240 5% 98%;        /* #f8f8f9 */
+  --bg-card: 0 0% 100%;         /* #ffffff */
+  --bg-panel: 240 5% 96%;       /* #f4f4f5 */
+  --border: 240 5% 84%;         /* #d4d4d8 */
+  --text-main: 240 10% 3.9%;    /* #09090b */
+  --text-muted: 240 5% 45%;     /* #71717a */
+  --accent-cyan: 263 70% 50%;   /* Purple for readability in light mode */
+  --tg-console-bg: #f4f4f5;
+  --tg-header-bg: rgba(244, 244, 245, 0.95);
+}
+
+:root.light .glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
+}
+
