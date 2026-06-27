@@ -59,7 +59,12 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
             }
           }
           for (const specifier of exportPath.node.specifiers) {
-            fileExports.add((specifier.exported as any).name || "unknown");
+            const name = t.isIdentifier(specifier.exported)
+              ? specifier.exported.name
+              : t.isStringLiteral(specifier.exported)
+                ? specifier.exported.value
+                : "unknown";
+            fileExports.add(name);
           }
         },
         ExportDefaultDeclaration(exportPath) {
@@ -77,7 +82,8 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
           if (name && /^[A-Z]/.test(name)) {
             let comments = funcPath.node.leadingComments || [];
             if (funcPath.parentPath && funcPath.parentPath.isExportDeclaration()) {
-              comments = (funcPath.parentPath.node as any).leadingComments || comments;
+              const parentNode = funcPath.parentPath.node as t.Node & { leadingComments?: t.Comment[] };
+              comments = parentNode.leadingComments || comments;
             }
             fileComponents.push({
               name,
@@ -100,8 +106,8 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
                   varPath.parentPath.parentPath &&
                   varPath.parentPath.parentPath.isExportDeclaration()
                 ) {
-                  comments =
-                    (varPath.parentPath.parentPath.node as any).leadingComments || comments;
+                  const parentNode = varPath.parentPath.parentPath.node as t.Node & { leadingComments?: t.Comment[] };
+                  comments = parentNode.leadingComments || comments;
                 }
               }
               fileComponents.push({
@@ -177,7 +183,7 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
           JSXOpeningElement(jsxPath) {
             // Confirm this JSX belongs to the active component scope
             let parentComponent = "Unknown";
-            let parent: any = jsxPath.parentPath;
+            let parent: babel.NodePath | null = jsxPath.parentPath;
             while (parent) {
               if (parent.node === component.node) {
                 parentComponent = component.name;
@@ -204,7 +210,7 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
             let isJSXSensitive = false;
             let isJSXLocked = false;
             const jsxElementNode = jsxPath.parent;
-            const jsxComments: any[] = [];
+            const jsxComments: t.Comment[] = [];
             if (
               jsxElementNode &&
               (jsxElementNode.leadingComments || jsxElementNode.trailingComments)
@@ -221,9 +227,10 @@ export class ReactKnowledgeProvider implements KnowledgeProvider {
               (parentElementPath.parentPath.isJSXElement() ||
                 parentElementPath.parentPath.isJSXFragment())
             ) {
-              const children = (parentElementPath.parentPath.node as any).children || [];
+              const parentNode = parentElementPath.parentPath.node as t.JSXElement | t.JSXFragment;
+              const children = parentNode.children || [];
               const targetNode = parentElementPath.node;
-              const targetIndex = children.indexOf(targetNode as any);
+              const targetIndex = children.indexOf(targetNode as t.JSXElement["children"][number]);
               if (targetIndex > 0) {
                 for (let i = targetIndex - 1; i >= 0; i--) {
                   const sibling = children[i];

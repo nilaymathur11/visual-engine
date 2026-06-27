@@ -1,4 +1,4 @@
-import { PluginObj } from "@babel/core";
+import { PluginObj, NodePath, PluginPass } from "@babel/core";
 import * as t from "@babel/types";
 import * as path from "path";
 
@@ -6,11 +6,11 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
   return {
     name: "visualengine-babel-instrumenter",
     visitor: {
-      JSXOpeningElement(jsxPath, state: any) {
+      JSXOpeningElement(jsxPath: NodePath<t.JSXOpeningElement>, state: PluginPass) {
         const filePath =
           typeof relativeFilePath === "string" && relativeFilePath
             ? relativeFilePath
-            : state.file?.opts?.filename || "unknown.tsx";
+            : state.file.opts.filename || "unknown.tsx";
         console.log("[Babel Plugin] Processing element in file:", filePath);
         const relPath = path.isAbsolute(filePath)
           ? path.relative(process.cwd(), filePath)
@@ -18,7 +18,7 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
 
         // Traverse upwards to find the parent Component function
         let componentName = "AnonymousComponent";
-        let currentParent: any = jsxPath.parentPath;
+        let currentParent: NodePath<t.Node> | null = jsxPath.parentPath;
 
         while (currentParent) {
           if (currentParent.isFunctionDeclaration() && currentParent.node.id) {
@@ -49,7 +49,7 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
           const formatJSXMember = (node: t.JSXMemberExpression): string => {
             const objName = t.isJSXIdentifier(node.object)
               ? node.object.name
-              : formatJSXMember(node.object as t.JSXMemberExpression);
+              : formatJSXMember(node.object as unknown as t.JSXMemberExpression);
             return `${objName}.${node.property.name}`;
           };
           tagName = formatJSXMember(tagNameNode);
@@ -71,6 +71,7 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         let dbTable = "";
         let dbColumn = "";
 
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const scanForDbBindings = (node: any) => {
           if (!node || typeof node !== "object") return;
           if (t.isMemberExpression(node)) {

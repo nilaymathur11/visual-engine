@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "http";
 import * as babel from "@babel/core";
 import { visualEngineBabelPlugin } from "./babel-plugin";
 import * as path from "path";
@@ -5,9 +6,37 @@ import * as fs from "fs";
 import { Pool } from "pg";
 import ioredis from "ioredis";
 
-export function visualEngineVitePlugin(): any {
+interface UserSetting {
+  bannerText: string;
+}
+
+interface UserProfile {
+  username: string;
+  IsPremium: boolean;
+  role: string;
+}
+
+interface LocalDbPayload {
+  user: UserProfile;
+  settings: UserSetting;
+}
+
+export interface LiteDevServer {
+  middlewares: {
+    use: (fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void;
+  };
+}
+
+export interface LitePlugin {
+  name: string;
+  enforce?: "pre" | "post";
+  transform?: (code: string, id: string) => unknown;
+  configureServer?: (server: LiteDevServer) => void;
+}
+
+export function vitePlugin(): LitePlugin {
   let dbPool: Pool | null = null;
-  let redisClient: any = null;
+  let redisClient: unknown = null;
 
   return {
     name: "vite-plugin-visual-engine",
@@ -43,7 +72,7 @@ export function visualEngineVitePlugin(): any {
       }
     },
 
-    configureServer(server: any) {
+    configureServer(server: LiteDevServer) {
       const configPath = path.join(process.cwd(), "visualengine.config.json");
       const mockDbPath = path.join(process.cwd(), "ve_mock_db.json");
 
@@ -75,11 +104,13 @@ export function visualEngineVitePlugin(): any {
         );
       }
 
-      const getLocalMockDb = () => {
+      const getLocalMockDb = (): LocalDbPayload => {
         if (fs.existsSync(mockDbPath)) {
           try {
             return JSON.parse(fs.readFileSync(mockDbPath, "utf-8"));
-          } catch {}
+          } catch (e) {
+            /* ignore parser failures */
+          }
         }
         return {
           user: { username: "nilay_mathur", IsPremium: false, role: "User" },
@@ -87,11 +118,11 @@ export function visualEngineVitePlugin(): any {
         };
       };
 
-      const saveLocalMockDb = (data: any) => {
+      const saveLocalMockDb = (data: LocalDbPayload) => {
         fs.writeFileSync(mockDbPath, JSON.stringify(data, null, 2), "utf-8");
       };
 
-      const getDbPool = async () => {
+      const getDbPool = async (): Promise<Pool | null> => {
         if (dbPool) return dbPool;
         const url = process.env.DATABASE_URL;
         if (!url) return null;
@@ -113,13 +144,14 @@ export function visualEngineVitePlugin(): any {
           `);
           dbPool = pool;
           return pool;
-        } catch (err: any) {
-          console.warn("[VisualEngine API] Database bootstrap failed:", err.message);
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          console.warn("[VisualEngine API] Database bootstrap failed:", errMsg);
           return null;
         }
       };
 
-      server.middlewares.use(async (req: any, res: any, next: any) => {
+      server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (req.url === "/api/visualengine/config" && req.method === "GET") {
           res.setHeader("Content-Type", "application/json");
           if (fs.existsSync(configPath)) {
@@ -144,8 +176,9 @@ export function visualEngineVitePlugin(): any {
                 })
               );
               return;
-            } catch (err: any) {
-              console.warn("[VisualEngine API] Read DB failed, using fallback file:", err.message);
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              console.warn("[VisualEngine API] Read DB failed, using fallback file:", errMsg);
             }
           }
           res.end(JSON.stringify(getLocalMockDb()));
@@ -154,7 +187,9 @@ export function visualEngineVitePlugin(): any {
 
         if (req.url === "/api/visualengine/save" && req.method === "POST") {
           let body = "";
-          req.on("data", (chunk: any) => (body += chunk));
+          req.on("data", (chunk: Buffer | string) => {
+            body += chunk.toString();
+          });
           req.on("end", async () => {
             res.setHeader("Content-Type", "application/json");
             try {
@@ -170,8 +205,9 @@ export function visualEngineVitePlugin(): any {
                       db.user.IsPremium,
                       db.user.role
                     ]);
-                  } catch (err: any) {
-                    console.warn("[VisualEngine API] Write DB failed:", err.message);
+                  } catch (err: unknown) {
+                    const errMsg = err instanceof Error ? err.message : String(err);
+                    console.warn("[VisualEngine API] Write DB failed:", errMsg);
                   }
                 }
                 saveLocalMockDb(db);
@@ -180,19 +216,21 @@ export function visualEngineVitePlugin(): any {
                 if (redisUrl) {
                   try {
                     if (!redisClient) {
-                      const RedisConstructor = ioredis as any;
+                      const RedisConstructor = ioredis as unknown as { new(url: string, options?: unknown): { del: (key: string) => Promise<unknown> } };
                       redisClient = new RedisConstructor(redisUrl, { connectTimeout: 1000, maxRetriesPerRequest: 1 });
                     }
-                    await redisClient.del("settings:details:rec_settings_01");
-                    await redisClient.del("user:details:rec_user_98213");
-                  } catch (err: any) {
-                    console.warn("[VisualEngine API] Redis invalidation skipped:", err.message);
+                    await (redisClient as { del: (key: string) => Promise<unknown> }).del("settings:details:rec_settings_01");
+                    await (redisClient as { del: (key: string) => Promise<unknown> }).del("user:details:rec_user_98213");
+                  } catch (err: unknown) {
+                    const errMsg = err instanceof Error ? err.message : String(err);
+                    console.warn("[VisualEngine API] Redis invalidation skipped:", errMsg);
                   }
                 }
               }
               res.end(JSON.stringify({ success: true }));
-            } catch (err: any) {
-              res.end(JSON.stringify({ success: false, error: err.message }));
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              res.end(JSON.stringify({ success: false, error: errMsg }));
             }
           });
           return;

@@ -129,7 +129,7 @@ describe("VisualEngine Compiler tests", () => {
   it("should throw error if compiling graph with missing/invalid API License Key", async () => {
     const { KnowledgeGraphRegistry } = await import("@visualengine/graph-core");
     const registry = new KnowledgeGraphRegistry();
-    const context: any = {
+    const context = {
       projectId: "test_project",
       commitHash: "commit_123",
       pnpmWorkspaceRoot: tempDir,
