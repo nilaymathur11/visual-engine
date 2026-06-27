@@ -10,7 +10,8 @@ import * as parser from "@babel/parser";
 import traverse from "@babel/traverse";
 import generate from "@babel/generator";
 import * as t from "@babel/types";
-import { GitSyncService, OverrideRegistry } from "@visualengine/core";
+import { GitSyncService } from "@visualengine/core/dist/sync/GitSyncService";
+import { OverrideRegistry } from "@visualengine/core/dist/sync/OverrideRegistry";
 
 interface UserSetting {
   bannerText: string;
@@ -149,7 +150,8 @@ export function vitePlugin(): LitePlugin {
     config() {
       return {
         optimizeDeps: {
-          exclude: ["pg", "ioredis"]
+          exclude: ["pg", "ioredis"],
+          include: ["@visualengine/core"]
         },
         build: {
           rollupOptions: {

@@ -32,7 +32,10 @@ export function VisualEngine({
       setOffsets={setOffsets}
       {...props}
     >
-      <VESandboxBoundary initialDb={db} initialOffsets={offsets}>
+      <VESandboxBoundary
+        initialDb={db && Object.keys(db).length > 0 ? db : { settings: {}, user: {} }}
+        initialOffsets={offsets}
+      >
         <VisualEngineCanvas>{children}</VisualEngineCanvas>
       </VESandboxBoundary>
     </VisualEngineProvider>

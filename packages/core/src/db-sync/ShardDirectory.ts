@@ -1,5 +1,9 @@
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { loadConfig, getSecret } from "../config/config";
+
+const PoolConstructor = (typeof window === "undefined"
+  ? require(["p", "g"].join("")).Pool
+  : null) as (new (config?: any) => Pool) | null;
 
 export class ShardDirectory {
   private static pools: Map<string, Pool> = new Map();
@@ -28,14 +32,22 @@ export class ShardDirectory {
       console.warn(`[ShardDirectory] No connection string resolved for Shard ${shardId}. Using fallback.`);
     }
 
-    const pool = new Pool({
+    if (!PoolConstructor) {
+      return {
+        query: async () => ({ rows: [] }),
+        on: () => {},
+        end: async () => {}
+      } as unknown as Pool;
+    }
+
+    const pool = new PoolConstructor({
       connectionString: connectionString || "postgresql://localhost:5432/postgres",
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 2000
     });
 
-    pool.on("error", (err) => {
+    pool.on("error", (err: Error) => {
       console.error(`[ShardDirectory] Database Shard [${shardId}] Pool Error:`, err);
     });
 

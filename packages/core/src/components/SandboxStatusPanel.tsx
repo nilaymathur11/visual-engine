@@ -35,7 +35,7 @@ export function SandboxStatusPanel() {
       >
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           <span>Sandbox Db Banner:</span>
-          <strong style={{ color: "hsl(var(--text-main))" }}>{sandbox.db.settings.bannerText}</strong>
+          <strong style={{ color: "hsl(var(--text-main))" }}>{sandbox.db?.settings?.bannerText || ""}</strong>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span>Handshake Status:</span>

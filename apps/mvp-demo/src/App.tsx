@@ -121,7 +121,7 @@ function InnerApp() {
           >
             <input
               type="checkbox"
-              checked={draftDb.user.IsPremium}
+              checked={draftDb.user.IsPremium ?? false}
               onChange={(e) => executeDbMutation("user", "IsPremium", e.target.checked)}
               style={{ width: "16px", height: "16px", cursor: "pointer" }}
             />

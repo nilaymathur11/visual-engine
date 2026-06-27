@@ -52,7 +52,9 @@ export function VisualEngineProvider({
   const [graphEdges, setGraphEdges] = useState<any[]>([]);
 
   // Draft state buffers
-  const [draftDb, setDraftDb] = useState<any>(db || {});
+  const [draftDb, setDraftDb] = useState<any>(
+    db && Object.keys(db).length > 0 ? db : { settings: {}, user: {} }
+  );
   const [draftOffsets, setDraftOffsets] =
     useState<Record<string, { x: number; y: number }>>(offsets || {});
 
@@ -176,8 +178,12 @@ export function VisualEngineProvider({
         try {
           const dbRes = await fetch("/api/visualengine/db");
           const dbData = await dbRes.json();
-          setDraftDb({ user: dbData.user, settings: dbData.settings });
-          if (dbData.overrides) {
+          if (dbData && dbData.user && dbData.settings) {
+            setDraftDb({ user: dbData.user, settings: dbData.settings });
+          } else {
+            addLog("warn", "[Database Router] API response missing user/settings fields.");
+          }
+          if (dbData && dbData.overrides) {
             setLocalOverridesState(dbData.overrides);
           }
           addLog("success", "[Database Router] Loaded live values from SQL Master database.");

@@ -1,5 +1,9 @@
-import Redis from "ioredis";
+import type Redis from "ioredis";
 import { loadConfig, getSecret } from "../config/config";
+
+const RedisConstructor = (typeof window === "undefined"
+  ? require(["io", "redis"].join(""))
+  : null) as (new (url: string, options?: any) => Redis) | null;
 
 export interface CacheEvictionRequest {
   table: string;
@@ -26,12 +30,20 @@ export class CacheInvalidationService {
       console.warn("[CacheInvalidationService] Redis connection URL not set. Falling back to localhost.");
     }
 
-    const client = new Redis(redisUrl, {
+    if (!RedisConstructor) {
+      return {
+        del: async () => {},
+        quit: async () => {},
+        on: () => {}
+      } as unknown as Redis;
+    }
+
+    const client = new RedisConstructor(redisUrl, {
       maxRetriesPerRequest: 1,
       connectTimeout: 2000
     });
 
-    client.on("error", (err) => {
+    client.on("error", (err: Error) => {
       console.error("[CacheInvalidationService] Redis connection error:", err);
     });
 
