@@ -100,6 +100,8 @@ export class RuntimeKagCompiler {
       const isSensitiveAttr = el.getAttribute("data-ve-sensitive") === "true";
       const isLockedAttr = el.getAttribute("data-ve-locked") === "true";
       const jsxNodeId = `node:jsx:${componentName}:${tagName}:${lineStart}:${colStart}`;
+      const className = el.getAttribute("class") || "";
+      const textContent = el.textContent ? el.textContent.trim() : "";
 
       nodes.push({
         id: jsxNodeId,
@@ -110,7 +112,9 @@ export class RuntimeKagCompiler {
           lineStart,
           filePath,
           isSensitive: isSensitiveAttr,
-          isLocked: isLockedAttr
+          isLocked: isLockedAttr,
+          className,
+          textContent
         }
       });
 

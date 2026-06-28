@@ -1,9 +1,13 @@
-import type Redis from "ioredis";
 import { loadConfig, getSecret } from "../config/config";
 
-const RedisConstructor = (typeof window === "undefined"
-  ? require(["io", "redis"].join(""))
-  : null) as (new (url: string, options?: any) => Redis) | null;
+export interface Redis {
+  del(key: string): Promise<any>;
+  quit(): Promise<void>;
+  on(event: string, listener: (...args: any[]) => void): void;
+}
+
+const reqFn = typeof window === "undefined" ? (typeof require !== "undefined" ? require : undefined) : undefined;
+const RedisConstructor = reqFn ? reqFn("ioredis") : null;
 
 export interface CacheEvictionRequest {
   table: string;

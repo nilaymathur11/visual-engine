@@ -352,51 +352,11 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
 
         <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
 
-        {hasChanges && mode === "edit" ? (
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ fontSize: "11px", color: "hsl(var(--accent-cyan))", display: "flex", alignItems: "center", gap: "4px" }}>
-              <AlertTriangle size={13} />
-              <span>Unsaved draft</span>
-            </span>
-            <button
-              onClick={discardChanges}
-              style={{
-                backgroundColor: "transparent",
-                color: "hsl(var(--accent-red))",
-                border: "1px solid rgba(244, 63, 94, 0.4)",
-                borderRadius: "6px",
-                padding: "5px 12px",
-                fontSize: "11px",
-                fontWeight: 600,
-                cursor: "pointer"
-              }}
-            >
-              Discard
-            </button>
-            <button
-              onClick={saveChanges}
-              style={{
-                backgroundColor: "hsl(var(--primary))",
-                color: "#ffffff",
-                border: "none",
-                borderRadius: "6px",
-                padding: "5px 14px",
-                fontSize: "11px",
-                fontWeight: 700,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                boxShadow: "0 0 10px hsl(var(--primary) / 0.4)"
-              }}
-            >
-              <Save size={13} />
-              <span>Save</span>
-            </button>
-          </div>
-        ) : (
-          <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Changes synced</span>
-        )}
+         {hasChanges && mode === "edit" ? (
+           <span style={{ fontSize: "11px", color: "hsl(var(--accent-cyan))" }}>Draft unsaved</span>
+         ) : (
+           <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Synced</span>
+         )}
 
         {mode === "edit" && (
           <button

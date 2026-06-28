@@ -191,8 +191,8 @@ Add the Core and SDK Runtime packages as dependencies to your host website works
 
 ### Internal Mechanics
 
-- **Zero Production Overhead**:
-  Calling `bootstrapVisualEngine()` does nothing in production. It verifies query parameters (`?_ve_mode=edit`), parent-frame references, and session states. If not active, it exits immediately. Heavy overlays and modules are dynamically loaded on-demand.
+- **Zero Production Overhead & Access Gating**:
+  By default, the VisualEngine UI is completely hidden. It is only activated if edit mode is requested (`?ve_edit=true`) and a valid secret key is provided (`?ve_secret=YOUR_SECRET_KEY`), which is validated strictly on the server-side. Once authorized, the client is granted an editing session. Otherwise, the page renders exactly as a normal static page.
 - **Origin Validation & Secure handshake**:
   When loaded in edit mode, the SDK opens a `SecureChannel` postMessage listener. The parent frame must send a valid `VE_HANDSHAKE` token containing the API key `VE_TEST_KEY_2026`. If missing or invalid (e.g. `EXPIRED_KEY`), the SDK immediately halts rendering and overlays an interactive expired license screen block.
 - **Immutability & History Operations**:
@@ -302,7 +302,7 @@ pnpm --filter @visualengine/mvp-demo dev
 ### Phase 5 — Production Git-Sync & Dynamic Hot-Reload (Completed)
 
 - [x] Create standalone, premium visual documentation page (`docs.html`).
-- [x] Zero-login query parameters (`?ve_edit=true`) and keyboard shortcut (`Ctrl + Alt + V`) editor modes.
+- [x] Server-side access gating via URL query parameters (`?ve_edit=true&ve_secret=YOUR_SECRET`) and session storage checks.
 - [x] Secure environment single secret key prompts (`AuthModal.tsx`) and API token check middleware.
 - [x] In-memory global AST/JSX override compiler interceptor (`_ve_getOverride(...)`).
 - [x] Programmatic repository GitSyncService committing layout modifications directly to GitHub.

@@ -4,7 +4,6 @@ import type { UserContext } from "@visualengine/shared";
 import { VisualCommand, LogEntry } from "@visualengine/types";
 import { VisualEngineContext } from "./context/VisualEngineContext";
 import { ConfirmModal } from "./components/ConfirmModal";
-import { AuthModal } from "./components/AuthModal";
 import { DbMutationRouter } from "./db-sync/DbMutationRouter";
 import { loadConfig, VisualEngineConfig } from "./config/config";
 import { setGlobalOverrides } from "./sync/OverrideHydrator";
@@ -30,18 +29,13 @@ export function VisualEngineProvider({
 }: VisualEngineProviderProps) {
   // Initialize configuration
   const config = loadConfig(passedConfig);
-  const [mode, setMode] = useState<"preview" | "edit">(
-    typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
-      ? "edit"
-      : "preview"
-  );
+  const [mode, setMode] = useState<"preview" | "edit">("preview");
   const [localOverrides, setLocalOverridesState] = useState<Record<string, any>>({});
 
   useEffect(() => {
     setGlobalOverrides(localOverrides);
   }, [localOverrides]);
 
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [secretKey, setSecretKey] = useState<string | null>(
     typeof window !== "undefined" ? sessionStorage.getItem("ve_secret_key") : null
   );
@@ -101,64 +95,71 @@ export function VisualEngineProvider({
     onConfirm: () => {}
   });
  
+  const [isAuthorized, setIsAuthorized] = useState(false);
+
   // Trigger URL check and keyboard shortcuts for secure editing
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-      if (!isLocal) {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get("ve_edit") === "true") {
-          const storedKey = sessionStorage.getItem("ve_secret_key");
-          if (storedKey) {
-            setMode("edit");
-          } else {
-            setIsAuthModalOpen(true);
-          }
-        }
-      }
-    }
-  }, []);
+    if (typeof window === "undefined") return;
 
-  const handleAuthenticate = async (key: string): Promise<boolean> => {
-    try {
-      const res = await fetch("/api/visualengine/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ secretKey: key })
-      });
-      const data = await res.json();
-      if (data.success) {
-        sessionStorage.setItem("ve_secret_key", key);
-        setSecretKey(key);
+    const checkUrlAuth = () => {
+      const params = new URLSearchParams(window.location.search);
+      const hasEdit = params.get("ve_edit") === "true";
+      const hasSecret = params.get("ve_secret") !== null;
+
+      // Strict URL verification: key must be present in URL and validated by server script
+      if (!hasEdit || !hasSecret || (window as any)._ve_edit_authorized !== true) {
+        setIsAuthorized(false);
+        setMode("preview");
+      } else {
+        setIsAuthorized(true);
         setMode("edit");
-        addLog("success", "[Security] Authorization granted. Visual Editor unlocked.");
-        return true;
       }
-      return false;
-    } catch {
-      return false;
-    }
-  };
+    };
+
+    checkUrlAuth();
+
+    // Actively poll the URL to enforce strict revocation immediately if parameters are removed
+    const interval = setInterval(checkUrlAuth, 500);
+
+    window.addEventListener("popstate", checkUrlAuth);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("popstate", checkUrlAuth);
+    };
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // preview/edit toggle: Ctrl+Alt+V
       if (e.ctrlKey && e.altKey && e.code === "KeyV") {
         e.preventDefault();
-        const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
-        if (isLocal) {
+        if (isAuthorized) {
           setMode((m) => (m === "preview" ? "edit" : "preview"));
-        } else {
-          if (mode === "preview" && !secretKey) {
-            setIsAuthModalOpen(true);
-          } else {
-            setMode((m) => (m === "preview" ? "edit" : "preview"));
-          }
         }
+        return;
+      }
+
+      // Undo shortcut: Cmd+Z or Ctrl+Z
+      if (mode === "edit" && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "KeyZ") {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+
+      // Redo shortcut: Cmd+Shift+Z or Ctrl+Shift+Z or Cmd+Y or Ctrl+Y
+      const isRedoCode =
+        ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyZ") ||
+        ((e.metaKey || e.ctrlKey) && e.code === "KeyY");
+      if (mode === "edit" && isRedoCode) {
+        e.preventDefault();
+        handleRedo();
+        return;
       }
     };
+
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, secretKey]);
+  }, [mode, secretKey, undoStack, redoStack, isAuthorized]);
 
   // Sync draft states on host updates and load configurations and database settings automatically
   useEffect(() => {
@@ -254,6 +255,8 @@ export function VisualEngineProvider({
       return false;
     }
 
+    const oldValue = draftDb[table]?.[field];
+
     setDraftDb((prev: any) => ({
       ...prev,
       [table]: {
@@ -264,6 +267,18 @@ export function VisualEngineProvider({
 
     if (!silent) {
       addLog("success", `Draft Database updated: SET [${table}.${field}] = ${value}`);
+      if (oldValue !== value) {
+        setUndoStack((prev) => [
+          ...prev,
+          {
+            id: Math.random().toString(36).substr(2, 9),
+            type: "PROP_UPDATE",
+            targetVeId: targetNode.id,
+            payload: { field, oldValue, newValue: value, table }
+          }
+        ]);
+        setRedoStack([]);
+      }
     }
 
     // Trigger production sharded database routing & cache eviction pipeline
@@ -301,15 +316,19 @@ export function VisualEngineProvider({
 
   const applyCommandInverse = (command: VisualCommand) => {
     if (command.type === "PROP_UPDATE" || command.type === "TOGGLE_DATABASE") {
-      const { field, oldValue } = command.payload;
-      const dbNode = graphNodes.find(
-        (n) => n.id === command.targetVeId || n.properties.veId === command.targetVeId
-      );
-      const table = dbNode?.properties.dbTable || "user";
+      const { field, oldValue, table: payloadTable } = command.payload;
+      let table = payloadTable;
+      if (!table) {
+        const dbNode = graphNodes.find(
+          (n) => n.id === command.targetVeId || n.properties.veId === command.targetVeId
+        );
+        table = dbNode?.properties.dbTable || "user";
+      }
+      const tableKey = table || "user";
       setDraftDb((prev: any) => ({
         ...prev,
-        [table]: {
-          ...prev[table],
+        [tableKey]: {
+          ...prev[tableKey],
           [field]: oldValue
         }
       }));
@@ -319,20 +338,29 @@ export function VisualEngineProvider({
         ...prev,
         [field]: oldValue
       }));
+    } else if (command.type === "CODE_MUTATION") {
+      const { field, oldValue, filePath } = command.payload;
+      if (filePath) {
+        mutateCode(filePath, command.targetVeId, { [field]: oldValue });
+      }
     }
   };
 
   const applyCommandForward = (command: VisualCommand) => {
     if (command.type === "PROP_UPDATE" || command.type === "TOGGLE_DATABASE") {
-      const { field, newValue } = command.payload;
-      const dbNode = graphNodes.find(
-        (n) => n.id === command.targetVeId || n.properties.veId === command.targetVeId
-      );
-      const table = dbNode?.properties.dbTable || "user";
+      const { field, newValue, table: payloadTable } = command.payload;
+      let table = payloadTable;
+      if (!table) {
+        const dbNode = graphNodes.find(
+          (n) => n.id === command.targetVeId || n.properties.veId === command.targetVeId
+        );
+        table = dbNode?.properties.dbTable || "user";
+      }
+      const tableKey = table || "user";
       setDraftDb((prev: any) => ({
         ...prev,
-        [table]: {
-          ...prev[table],
+        [tableKey]: {
+          ...prev[tableKey],
           [field]: newValue
         }
       }));
@@ -342,6 +370,11 @@ export function VisualEngineProvider({
         ...prev,
         [field]: newValue
       }));
+    } else if (command.type === "CODE_MUTATION") {
+      const { field, newValue, filePath } = command.payload;
+      if (filePath) {
+        mutateCode(filePath, command.targetVeId, { [field]: newValue });
+      }
     }
   };
 
@@ -363,17 +396,20 @@ export function VisualEngineProvider({
     addLog("info", `[Global Redo] Re-applied command: ${cmd.type} on ${cmd.targetVeId}`);
   };
 
-  const handleContextualUndo = () => {
-    const getCommandVeId = (cmd: VisualCommand) => {
-      if (cmd.type === "LAYOUT_DRAG") {
-        if (cmd.payload.field === "card-header") return "node:component:PremiumDashboard";
-        if (cmd.payload.field === "card-checklist")
-          return "node:jsx:PremiumDashboard:checkbox:8:11";
-        if (cmd.payload.field === "card-password") return "node:jsx:PremiumDashboard:password:9:11";
-      }
-      return cmd.targetVeId;
-    };
+  const getCommandVeId = (cmd: VisualCommand) => {
+    if (cmd.type === "LAYOUT_DRAG") {
+      if (cmd.payload.field === "card-header") return "node:component:PremiumDashboard";
+      if (cmd.payload.field === "card-checklist")
+        return "node:jsx:PremiumDashboard:checkbox:8:11";
+      if (cmd.payload.field === "card-password") return "node:jsx:PremiumDashboard:password:9:11";
+    }
+    return cmd.targetVeId;
+  };
 
+  const canContextualUndo = undoStack.some((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
+  const canContextualRedo = redoStack.some((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
+
+  const handleContextualUndo = () => {
     const index = [...undoStack]
       .reverse()
       .findIndex((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
@@ -395,16 +431,6 @@ export function VisualEngineProvider({
   };
 
   const handleContextualRedo = () => {
-    const getCommandVeId = (cmd: VisualCommand) => {
-      if (cmd.type === "LAYOUT_DRAG") {
-        if (cmd.payload.field === "card-header") return "node:component:PremiumDashboard";
-        if (cmd.payload.field === "card-checklist")
-          return "node:jsx:PremiumDashboard:checkbox:8:11";
-        if (cmd.payload.field === "card-password") return "node:jsx:PremiumDashboard:password:9:11";
-      }
-      return cmd.targetVeId;
-    };
-
     const index = [...redoStack]
       .reverse()
       .findIndex((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
@@ -436,6 +462,10 @@ export function VisualEngineProvider({
       () => {
         setDb(draftDb);
         setOffsets(draftOffsets);
+        
+        setShowAiPopup(false);
+        setIntersectedNodes([]);
+        setMarqueeRect(null);
         
         fetch("/api/visualengine/save", {
           method: "POST",
@@ -567,6 +597,8 @@ export function VisualEngineProvider({
         handleRedo,
         handleContextualUndo,
         handleContextualRedo,
+        canContextualUndo,
+        canContextualRedo,
         editLogs,
         addLog,
         triggerConfirm,
@@ -603,12 +635,6 @@ export function VisualEngineProvider({
         message={confirmModal.message}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
-      />
-
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onAuthenticate={handleAuthenticate}
       />
     </VisualEngineContext.Provider>
   );

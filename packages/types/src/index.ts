@@ -25,12 +25,14 @@ export interface MinimalGraphEdge {
 
 export interface VisualCommand {
   id: string;
-  type: "PROP_UPDATE" | "LAYOUT_DRAG" | "TOGGLE_DATABASE";
+  type: "PROP_UPDATE" | "LAYOUT_DRAG" | "TOGGLE_DATABASE" | "CODE_MUTATION";
   targetVeId: string;
   payload: {
     field: string;
     oldValue: any;
     newValue: any;
+    table?: string;
+    filePath?: string;
   };
 }
 
@@ -67,6 +69,8 @@ export interface VisualEngineContextType {
   handleRedo: () => void;
   handleContextualUndo: () => void;
   handleContextualRedo: () => void;
+  canContextualUndo: boolean;
+  canContextualRedo: boolean;
   editLogs: LogEntry[];
   addLog: (type: "info" | "warn" | "error" | "success", text: string) => void;
   triggerConfirm: (

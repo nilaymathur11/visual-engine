@@ -1,9 +1,13 @@
-import type { Pool } from "pg";
 import { loadConfig, getSecret } from "../config/config";
 
-const PoolConstructor = (typeof window === "undefined"
-  ? require(["p", "g"].join("")).Pool
-  : null) as (new (config?: any) => Pool) | null;
+export interface Pool {
+  query(text: string, values?: any[]): Promise<any>;
+  on(event: string, listener: (...args: any[]) => void): void;
+  end(): Promise<void>;
+}
+
+const reqFn = typeof window === "undefined" ? (typeof require !== "undefined" ? require : undefined) : undefined;
+const PoolConstructor = reqFn ? reqFn("pg").Pool : null;
 
 export class ShardDirectory {
   private static pools: Map<string, Pool> = new Map();

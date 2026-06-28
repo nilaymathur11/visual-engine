@@ -1,5 +1,6 @@
 import React from "react";
 import { useVisualEngine } from "../context/VisualEngineContext";
+import { Sparkles, Globe, X, Pencil, Undo2, Redo2, ArrowLeft, Save, AlertTriangle } from "lucide-react";
 
 interface AIPopupProps {
   executeSelectionAiPrompt: () => void;
@@ -29,29 +30,79 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     setAiPrompt,
     handleContextualUndo,
     handleContextualRedo,
-    setShowAiPopup
+    canContextualUndo,
+    canContextualRedo,
+    setShowAiPopup,
+    hasChanges,
+    discardChanges,
+    saveChanges,
+    mutateCode
   } = useVisualEngine();
+
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const [clampedX, setClampedX] = React.useState(aiPopupPosition ? aiPopupPosition.x : 0);
+  const [localTextDraft, setLocalTextDraft] = React.useState<string | null>(null);
+  const [selectedEditNodeId, setSelectedEditNodeId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setLocalTextDraft(null);
+    setSelectedEditNodeId(null);
+  }, [intersectedNodes]);
+
+  React.useEffect(() => {
+    if (aiPopupPosition) {
+      if (popupRef.current && popupRef.current.parentElement) {
+        const parent = popupRef.current.parentElement;
+        const parentWidth = parent.clientWidth;
+        const maxLeft = parentWidth - 340; // 330px popup width + 10px padding
+        const newX = Math.max(10, Math.min(aiPopupPosition.x, maxLeft));
+        setClampedX(newX);
+      } else {
+        setClampedX(aiPopupPosition.x);
+      }
+    }
+  }, [aiPopupPosition, showAiPopup]);
 
   if (!showAiPopup || !aiPopupPosition || intersectedNodes.length === 0) return null;
 
-  const hasTextNode = intersectedNodes.some((nodeId) => {
-    const node = graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId);
-    return (
-      node?.type === "Component" || node?.id.includes("h1") || node?.properties.tagName === "h1"
-    );
-  });
+  const textNodes = intersectedNodes
+    .map((id) => graphNodes.find((n) => n.id === id || n.properties.veId === id))
+    .filter((n): n is any => {
+      if (!n) return false;
+      if (n.type === "Component") return true;
+      const isTextTag = [
+        "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "label", "a", "button", "small", "strong", "em"
+      ].includes(n.properties.tagName?.toLowerCase());
+      return isTextTag || (n.properties.textContent && n.properties.textContent.trim().length > 0);
+    });
+
+  const hasTextNode = textNodes.length > 0;
+
+  const isPageWide = intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:");
 
   return (
     <div
-      className="floating-ai-popup"
+      ref={popupRef}
+      className="floating-ai-popup-wrapper"
       style={{
-        left: `${aiPopupPosition.x}px`,
+        position: "absolute",
+        left: `${clampedX}px`,
         top: `${aiPopupPosition.y}px`,
         transform:
           popupPositionMode === "above"
             ? "translateY(-100%) translateY(-12px)"
-            : `translateY(${marqueeRect ? marqueeRect.height : 0}px) translateY(12px)`
+            : `translateY(${marqueeRect ? marqueeRect.height : 0}px) translateY(12px)`,
+        width: "330px",
+        zIndex: 1000,
+        display: "flex",
+        flexDirection: "column",
+        gap: "8px",
+        pointerEvents: "none",
+        fontFamily: "Inter, system-ui, sans-serif",
+        transition: "all 0.15s ease-in-out"
       }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onMouseUp={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       <style>{`
@@ -59,7 +110,34 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
         }
+        .ai-popup-btn:hover {
+          opacity: 0.9;
+        }
+        .ai-popup-btn-secondary:hover {
+          background-color: #27272a !important;
+        }
+        .ai-popup-btn-danger:hover {
+          background-color: #fee2e2 !important;
+          color: #991b1b !important;
+        }
       `}</style>
+
+      {/* Main Inner Modal Container */}
+      <div
+        style={{
+          backgroundColor: "#09090b",
+          border: "1px solid #27272a",
+          borderRadius: "12px",
+          padding: "16px",
+          boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5), 0 8px 10px -6px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.03)",
+          color: "#fafafa",
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          backdropFilter: "blur(8px)",
+          pointerEvents: "auto"
+        }}
+      >
 
       {isAiLoading ? (
         <div
@@ -68,27 +146,27 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            padding: "16px 0",
-            gap: "10px"
+            padding: "20px 0",
+            gap: "12px"
           }}
         >
           <div
             style={{
-              width: "24px",
-              height: "24px",
+              width: "28px",
+              height: "28px",
               borderRadius: "50%",
-              border: "2px solid rgba(0, 255, 255, 0.2)",
-              borderTopColor: "#00ffff",
+              border: "2px solid rgba(99, 102, 241, 0.2)",
+              borderTopColor: "#6366f1",
               animation: "spin 0.8s linear infinite"
             }}
           ></div>
-          <span style={{ fontSize: "11px", color: "#a1a1aa", fontWeight: 500 }}>
-            AI Reasoning... saving tokens...
+          <span style={{ fontSize: "12px", color: "#a1a1aa", fontWeight: 500 }}>
+            AI Agent reasoning...
           </span>
         </div>
       ) : isLexicalEdit ? (
         // Manual Lexical Editor view
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <div
             style={{
               display: "flex",
@@ -98,21 +176,47 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           >
             <button
               onClick={() => setIsLexicalEdit(false)}
+              className="ai-popup-btn"
               style={{
                 background: "transparent",
                 border: "none",
-                color: "#00ffff",
+                color: "#a1a1aa",
                 cursor: "pointer",
-                fontSize: "11px",
+                fontSize: "12px",
                 padding: 0,
-                fontWeight: 600
+                fontWeight: 500,
+                display: "flex",
+                alignItems: "center",
+                gap: "4px"
               }}
             >
-              ← Back to Prompt
+              <ArrowLeft size={12} />
+              <span>Back to Prompt</span>
             </button>
-            <span style={{ fontSize: "11px", fontWeight: 700, color: "#fafafa" }}>
-              Lexical Rich Editor
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "#fafafa" }}>
+                Lexical Editor
+              </span>
+              <button
+                onClick={() => {
+                  setShowAiPopup(false);
+                  setIntersectedNodes([]);
+                  setMarqueeRect(null);
+                }}
+                className="ai-popup-btn"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#71717a",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  padding: 0
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
 
           <div
@@ -121,40 +225,55 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               gap: "6px",
               alignItems: "center",
               borderBottom: "1px solid #27272a",
-              paddingBottom: "6px"
+              paddingBottom: "8px"
             }}
           >
             <button
               onClick={() => {
-                const textNodeId = intersectedNodes.find(
-                  (id) =>
-                    id.includes("h1") ||
-                    id.includes("component") ||
-                    id.includes("element")
-                );
-                if (textNodeId) {
-                  const node = graphNodes.find((n) => n.id === textNodeId);
-                  const field = node?.properties.dbColumn || "bannerText";
-                  const table = node?.properties.dbTable || "settings";
-                  const oldValue = draftDb[table]?.[field] || "";
+                const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
+                if (activeNode) {
+                  const dbTable = activeNode.properties.dbTable;
+                  const dbColumn = activeNode.properties.dbColumn;
+                  const filePath = activeNode.properties.filePath || "";
+                  const veId = activeNode.properties.veId || "";
+                  const textNodeId = veId || activeNode.id;
+
+                  let oldValue = "";
+                  if (dbTable && dbColumn) {
+                    oldValue = draftDb[dbTable]?.[dbColumn] || "";
+                  } else {
+                    oldValue = activeNode.properties.textContent || "";
+                  }
+
                   const newValue = `**${oldValue}**`;
-                  executeDbMutation(table, field, newValue, true);
-                  pushHistoryCommand({
-                    id: Math.random().toString(36).substr(2, 9),
-                    type: "PROP_UPDATE",
-                    targetVeId: textNodeId,
-                    payload: { field, oldValue, newValue }
-                  });
+
+                  if (dbTable && dbColumn) {
+                    executeDbMutation(dbTable, dbColumn, newValue, true);
+                    pushHistoryCommand({
+                      id: Math.random().toString(36).substr(2, 9),
+                      type: "PROP_UPDATE",
+                      targetVeId: textNodeId,
+                      payload: { field: dbColumn, oldValue, newValue, table: dbTable }
+                    });
+                  } else if (filePath && veId) {
+                    mutateCode(filePath, veId, { text: newValue });
+                    pushHistoryCommand({
+                      id: Math.random().toString(36).substr(2, 9),
+                      type: "CODE_MUTATION",
+                      targetVeId: veId,
+                      payload: { field: "text", oldValue, newValue, filePath }
+                    });
+                  }
                 }
               }}
               style={{
-                background: "#27272a",
+                background: "#18181b",
                 color: "#fafafa",
-                border: "1px solid #3f3f46",
-                borderRadius: "4px",
-                width: "24px",
-                height: "24px",
-                fontSize: "11px",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                width: "28px",
+                height: "28px",
+                fontSize: "12px",
                 fontWeight: "bold",
                 cursor: "pointer"
               }}
@@ -163,123 +282,235 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             </button>
             <button
               onClick={() => {
-                const textNodeId = intersectedNodes.find(
-                  (id) =>
-                    id.includes("h1") ||
-                    id.includes("component") ||
-                    id.includes("element")
-                );
-                if (textNodeId) {
-                  const node = graphNodes.find((n) => n.id === textNodeId);
-                  const field = node?.properties.dbColumn || "bannerText";
-                  const table = node?.properties.dbTable || "settings";
-                  const oldValue = draftDb[table]?.[field] || "";
+                const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
+                if (activeNode) {
+                  const dbTable = activeNode.properties.dbTable;
+                  const dbColumn = activeNode.properties.dbColumn;
+                  const filePath = activeNode.properties.filePath || "";
+                  const veId = activeNode.properties.veId || "";
+                  const textNodeId = veId || activeNode.id;
+
+                  let oldValue = "";
+                  if (dbTable && dbColumn) {
+                    oldValue = draftDb[dbTable]?.[dbColumn] || "";
+                  } else {
+                    oldValue = activeNode.properties.textContent || "";
+                  }
+
                   const newValue = `*${oldValue}*`;
-                  executeDbMutation(table, field, newValue, true);
-                  pushHistoryCommand({
-                    id: Math.random().toString(36).substr(2, 9),
-                    type: "PROP_UPDATE",
-                    targetVeId: textNodeId,
-                    payload: { field, oldValue, newValue }
-                  });
+
+                  if (dbTable && dbColumn) {
+                    executeDbMutation(dbTable, dbColumn, newValue, true);
+                    pushHistoryCommand({
+                      id: Math.random().toString(36).substr(2, 9),
+                      type: "PROP_UPDATE",
+                      targetVeId: textNodeId,
+                      payload: { field: dbColumn, oldValue, newValue, table: dbTable }
+                    });
+                  } else if (filePath && veId) {
+                    mutateCode(filePath, veId, { text: newValue });
+                    pushHistoryCommand({
+                      id: Math.random().toString(36).substr(2, 9),
+                      type: "CODE_MUTATION",
+                      targetVeId: veId,
+                      payload: { field: "text", oldValue, newValue, filePath }
+                    });
+                  }
                 }
               }}
               style={{
-                background: "#27272a",
+                background: "#18181b",
                 color: "#fafafa",
-                border: "1px solid #3f3f46",
-                borderRadius: "4px",
-                width: "24px",
-                height: "24px",
-                fontSize: "11px",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                width: "28px",
+                height: "28px",
+                fontSize: "12px",
                 fontStyle: "italic",
                 cursor: "pointer"
               }}
             >
               I
             </button>
+            <div style={{ flex: 1 }} />
             <button
               onClick={() => setEditorHeight((h) => Math.min(300, h + 20))}
               style={{
-                background: "#27272a",
-                color: "#fafafa",
-                border: "1px solid #3f3f46",
-                borderRadius: "4px",
-                padding: "0 6px",
-                height: "24px",
-                fontSize: "10px",
+                background: "#18181b",
+                color: "#a1a1aa",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                padding: "0 8px",
+                height: "28px",
+                fontSize: "11px",
                 cursor: "pointer"
               }}
             >
-              H+
+              Size +
             </button>
             <button
               onClick={() => setEditorHeight((h) => Math.max(60, h - 20))}
               style={{
-                background: "#27272a",
-                color: "#fafafa",
-                border: "1px solid #3f3f46",
-                borderRadius: "4px",
-                padding: "0 6px",
-                height: "24px",
-                fontSize: "10px",
+                background: "#18181b",
+                color: "#a1a1aa",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                padding: "0 8px",
+                height: "28px",
+                fontSize: "11px",
                 cursor: "pointer"
               }}
             >
-              H-
+              Size -
             </button>
           </div>
 
           {(() => {
-            const textNodeId = intersectedNodes.find(
-              (id) =>
-                id.includes("h1") || id.includes("component") || id.includes("element")
-            );
-            if (!textNodeId)
-              return <div style={{ fontSize: "11px", color: "#a1a1aa" }}>No text.</div>;
-            const node = graphNodes.find((n) => n.id === textNodeId);
-            const field = node?.properties.dbColumn || "bannerText";
-            const table = node?.properties.dbTable || "settings";
-            const currentValue = draftDb[table]?.[field] || "";
+            if (textNodes.length === 0) {
+              return <div style={{ fontSize: "12px", color: "#71717a", padding: "8px" }}>No text field selected.</div>;
+            }
+
+            const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
+            const textNodeId = activeNode.properties.veId || activeNode.id;
+            const dbTable = activeNode.properties.dbTable;
+            const dbColumn = activeNode.properties.dbColumn;
+            const filePath = activeNode.properties.filePath || "";
+            const veId = activeNode.properties.veId || "";
+
+            let isCodeOverride = false;
+            let currentValue = "";
+
+            if (dbTable && dbColumn) {
+              currentValue = draftDb[dbTable]?.[dbColumn] || "";
+            } else {
+              isCodeOverride = true;
+              currentValue = activeNode.properties.textContent || "";
+            }
+
+            const displayValue = localTextDraft !== null ? localTextDraft : currentValue;
 
             return (
-              <textarea
-                value={currentValue}
-                onFocus={(e) => setFocusedOldValue(e.target.value)}
-                onChange={(e) => executeDbMutation(table, field, e.target.value, true)}
-                onBlur={(e) => {
-                  if (focusedOldValue !== e.target.value) {
-                    pushHistoryCommand({
-                      id: Math.random().toString(36).substr(2, 9),
-                      type: "PROP_UPDATE",
-                      targetVeId: textNodeId,
-                      payload: {
-                        field,
-                        oldValue: focusedOldValue,
-                        newValue: e.target.value
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
+                {textNodes.length > 1 && (
+                  <div style={{ marginBottom: "4px" }}>
+                    <div style={{ fontSize: "11px", color: "#71717a", marginBottom: "6px", fontWeight: 600 }}>
+                      Selected Text Elements ({textNodes.length}):
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px",
+                        maxHeight: "95px",
+                        overflowY: "auto",
+                        paddingRight: "2px"
+                      }}
+                    >
+                      {textNodes.map((n) => {
+                        const targetId = n.properties.veId || n.id;
+                        const isSelected = targetId === textNodeId;
+                        const label = n.properties.tagName
+                          ? `<${n.properties.tagName.toLowerCase()}>`
+                          : n.type;
+                        const snippet = n.properties.textContent || n.properties.name || "Empty text";
+                        const truncatedSnippet = snippet.length > 22 ? snippet.substring(0, 22) + "..." : snippet;
+
+                        return (
+                          <button
+                            key={n.id}
+                            onClick={() => {
+                              setSelectedEditNodeId(targetId);
+                              setLocalTextDraft(null);
+                            }}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              width: "100%",
+                              padding: "6px 8px",
+                              backgroundColor: isSelected ? "rgba(34, 211, 238, 0.08)" : "#18181b",
+                              border: isSelected ? "1px solid #22d3ee" : "1px solid #27272a",
+                              borderRadius: "6px",
+                              color: isSelected ? "#fafafa" : "#a1a1aa",
+                              fontSize: "11px",
+                              cursor: "pointer",
+                              textAlign: "left",
+                              transition: "all 0.15s ease"
+                            }}
+                          >
+                            <span style={{ fontWeight: 600, color: isSelected ? "#22d3ee" : "#71717a" }}>
+                              {label}
+                            </span>
+                            <span style={{ fontSize: "11px", color: isSelected ? "#fafafa" : "#71717a" }}>
+                              {truncatedSnippet}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <textarea
+                  value={displayValue}
+                  onFocus={(e) => setFocusedOldValue(e.target.value)}
+                  onChange={(e) => {
+                    setLocalTextDraft(e.target.value);
+                    if (!isCodeOverride && dbTable && dbColumn) {
+                      executeDbMutation(dbTable, dbColumn, e.target.value, true);
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (focusedOldValue !== e.target.value) {
+                      if (!isCodeOverride && dbTable && dbColumn) {
+                        pushHistoryCommand({
+                          id: Math.random().toString(36).substr(2, 9),
+                          type: "PROP_UPDATE",
+                          targetVeId: textNodeId,
+                          payload: {
+                            field: dbColumn,
+                            oldValue: focusedOldValue,
+                            newValue: e.target.value,
+                            table: dbTable
+                          }
+                        });
+                      } else if (isCodeOverride && filePath && veId) {
+                        mutateCode(filePath, veId, { text: e.target.value });
+                        pushHistoryCommand({
+                          id: Math.random().toString(36).substr(2, 9),
+                          type: "CODE_MUTATION",
+                          targetVeId: veId,
+                          payload: {
+                            field: "text",
+                            oldValue: focusedOldValue,
+                            newValue: e.target.value,
+                            filePath
+                          }
+                        });
                       }
-                    });
-                  }
-                }}
-                style={{
-                  width: "100%",
-                  height: `${editorHeight}px`,
-                  backgroundColor: "#09090b",
-                  color: "#fafafa",
-                  border: "1px solid #27272a",
-                  borderRadius: "6px",
-                  padding: "8px",
-                  fontSize: "12px",
-                  outline: "none",
-                  resize: "none"
-                }}
-              />
+                    }
+                  }}
+                  style={{
+                    width: "100%",
+                    height: `${editorHeight}px`,
+                    backgroundColor: "#09090b",
+                    color: "#fafafa",
+                    border: "1px solid #27272a",
+                    borderRadius: "6px",
+                    padding: "8px",
+                    fontSize: "13px",
+                    outline: "none",
+                    resize: "none",
+                    fontFamily: "inherit"
+                  }}
+                />
+              </div>
             );
           })()}
         </div>
       ) : (
         // Default prompt UI
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <div
             style={{
               display: "flex",
@@ -287,31 +518,41 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               alignItems: "center"
             }}
           >
-            <span style={{ fontSize: "11px", fontWeight: 700, color: "#00ffff" }}>
-              {intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
-                ? "🌐 AI Page-Wide Optimizer"
-                : `AI Agent Selection (${intersectedNodes.length})`}
-            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              {isPageWide ? (
+                <Globe size={14} style={{ color: "#6366f1" }} />
+              ) : (
+                <Sparkles size={14} style={{ color: "#6366f1" }} />
+              )}
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "#fafafa" }}>
+                {isPageWide
+                  ? "AI Page Optimizer"
+                  : `AI Agent Selection (${intersectedNodes.length})`}
+              </span>
+            </div>
             <button
               onClick={() => {
                 setShowAiPopup(false);
                 setIntersectedNodes([]);
                 setMarqueeRect(null);
               }}
+              className="ai-popup-btn"
               style={{
                 background: "transparent",
                 border: "none",
-                color: "#a1a1aa",
+                color: "#71717a",
                 cursor: "pointer",
-                fontSize: "12px"
+                display: "flex",
+                alignItems: "center",
+                padding: 0
               }}
             >
-              ✕
+              <X size={16} />
             </button>
           </div>
 
-          <div style={{ fontSize: "10px", color: "#a1a1aa" }}>
-            {intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
+          <div style={{ fontSize: "11px", color: "#71717a" }}>
+            {isPageWide
               ? "Targeting entire page layout & database schemas"
               : `Selected: ${intersectedNodes.map((id) => id.replace("node:", "")).join(", ")}`}
           </div>
@@ -319,8 +560,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           <input
             type="text"
             placeholder={
-              intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:")
-                ? "Ask AI to redesign page (e.g. translate, capitalize)..."
+              isPageWide
+                ? "Ask AI to redesign page (e.g. capitalize, translate)..."
                 : "Ask AI to modify selection..."
             }
             value={aiPrompt}
@@ -332,24 +573,25 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               backgroundColor: "#09090b",
               color: "#fafafa",
               border: "1px solid #27272a",
-              padding: "6px 10px",
-              borderRadius: "4px",
-              fontSize: "12px",
+              padding: "8px 12px",
+              borderRadius: "6px",
+              fontSize: "13px",
               outline: "none"
             }}
           />
 
-          <div style={{ display: "flex", gap: "6px" }}>
+          <div style={{ display: "flex", gap: "8px" }}>
             <button
               onClick={executeSelectionAiPrompt}
               disabled={isAiLoading || !aiPrompt.trim()}
+              className="ai-popup-btn"
               style={{
-                backgroundColor: isAiLoading ? "#27272a" : "#6366f1",
-                color: "#fafafa",
-                border: "none",
-                padding: "6px 12px",
-                borderRadius: "4px",
-                fontSize: "12px",
+                backgroundColor: isAiLoading || !aiPrompt.trim() ? "#18181b" : "#fafafa",
+                color: isAiLoading || !aiPrompt.trim() ? "#71717a" : "#09090b",
+                border: isAiLoading || !aiPrompt.trim() ? "1px solid #27272a" : "none",
+                padding: "8px 14px",
+                borderRadius: "6px",
+                fontSize: "13px",
                 fontWeight: 600,
                 flex: 1,
                 cursor: isAiLoading || !aiPrompt.trim() ? "not-allowed" : "pointer"
@@ -360,18 +602,23 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             {hasTextNode && (
               <button
                 onClick={() => setIsLexicalEdit(true)}
+                className="ai-popup-btn-secondary"
                 style={{
-                  backgroundColor: "#27272a",
+                  backgroundColor: "transparent",
                   color: "#fafafa",
-                  border: "1px solid #3f3f46",
-                  padding: "6px 12px",
-                  borderRadius: "4px",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  cursor: "pointer"
+                  border: "1px solid #27272a",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
                 }}
               >
-                ✏️ Edit
+                <Pencil size={13} />
+                <span>Edit</span>
               </button>
             )}
           </div>
@@ -381,46 +628,117 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
       <div
         style={{
           display: "flex",
-          gap: "10px",
+          gap: "12px",
           justifyContent: "flex-end",
           marginTop: "4px",
           borderTop: "1px solid #27272a",
-          paddingTop: "6px"
+          paddingTop: "10px"
         }}
       >
         <button
           onClick={handleContextualUndo}
+          disabled={!canContextualUndo}
+          className="ai-popup-btn"
           style={{
             background: "transparent",
-            color: "#00ffff",
+            color: canContextualUndo ? "#a1a1aa" : "#4b5563",
             border: "none",
-            cursor: "pointer",
+            cursor: canContextualUndo ? "pointer" : "not-allowed",
+            opacity: canContextualUndo ? 1 : 0.5,
             fontSize: "11px",
             display: "flex",
             alignItems: "center",
-            gap: "3px",
+            gap: "4px",
             padding: 0
           }}
         >
-          ↩️ Undo Section
+          <Undo2 size={12} />
+          <span>Undo</span>
         </button>
         <button
           onClick={handleContextualRedo}
+          disabled={!canContextualRedo}
+          className="ai-popup-btn"
           style={{
             background: "transparent",
-            color: "#00ffff",
+            color: canContextualRedo ? "#a1a1aa" : "#4b5563",
             border: "none",
-            cursor: "pointer",
+            cursor: canContextualRedo ? "pointer" : "not-allowed",
+            opacity: canContextualRedo ? 1 : 0.5,
             fontSize: "11px",
             display: "flex",
             alignItems: "center",
-            gap: "3px",
+            gap: "4px",
             padding: 0
           }}
         >
-          ↪️ Redo Section
+          <Redo2 size={12} />
+          <span>Redo</span>
         </button>
       </div>
     </div>
+
+    {/* Free-floating Save & Discard Controls Block in the Air */}
+    {hasChanges && (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          backgroundColor: "rgba(9, 9, 11, 0.8)",
+          backdropFilter: "blur(12px)",
+          border: "1px solid rgba(255, 255, 255, 0.08)",
+          borderRadius: "10px",
+          padding: "10px 14px",
+          boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.3)",
+          pointerEvents: "auto"
+        }}
+      >
+        <span style={{ fontSize: "11px", display: "flex", alignItems: "center", gap: "4px" }}>
+          <AlertTriangle size={13} style={{ color: "#22d3ee" }} />
+          <span style={{ color: "#22d3ee", fontWeight: 600 }}>Unsaved draft</span>
+        </span>
+        <div style={{ display: "flex", gap: "8px" }}>
+          <button
+            onClick={discardChanges}
+            className="ai-popup-btn-secondary"
+            style={{
+              backgroundColor: "transparent",
+              color: "#ef4444",
+              border: "1px solid rgba(239, 68, 68, 0.4)",
+              borderRadius: "6px",
+              padding: "4px 10px",
+              fontSize: "11px",
+              fontWeight: 600,
+              cursor: "pointer"
+            }}
+          >
+            Discard
+          </button>
+          <button
+            onClick={saveChanges}
+            className="ai-popup-btn"
+            style={{
+              backgroundColor: "#06b6d4",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "6px",
+              padding: "4px 12px",
+              fontSize: "11px",
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
+              boxShadow: "0 0 10px rgba(6, 182, 212, 0.3)"
+            }}
+          >
+            <Save size={12} />
+            <span>Save</span>
+          </button>
+        </div>
+      </div>
+    )}
+  </div>
   );
 }

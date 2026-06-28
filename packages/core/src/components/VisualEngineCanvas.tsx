@@ -49,6 +49,38 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
   } = useVisualEngine();
 
   const canvasRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [leftPanePercentage, setLeftPanePercentage] = useState(55);
+  const [isResizing, setIsResizing] = useState(false);
+
+  const startResizing = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizing(true);
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isResizing || !containerRef.current) return;
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const relativeX = e.clientX - containerRect.left;
+      const percentage = (relativeX / containerRect.width) * 100;
+      setLeftPanePercentage(Math.max(30, Math.min(percentage, 80)));
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+    };
+
+    if (isResizing) {
+      window.addEventListener("mousemove", handleMouseMove);
+      window.addEventListener("mouseup", handleMouseUp);
+    }
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isResizing]);
+
   const [isDraggingMarquee, setIsDraggingMarquee] = useState(false);
   const [marqueeStart, setMarqueeStart] = useState<{ x: number; y: number } | null>(null);
   const [marqueeEnd, setMarqueeEnd] = useState<{ x: number; y: number } | null>(null);
@@ -486,14 +518,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
             () => {
               setSelectedNodeId(targetNode.id);
               const success = executeDbMutation(dbTable, dbColumn, newValue);
-              if (success) {
-                pushHistoryCommand({
-                  id: Math.random().toString(36).substr(2, 9),
-                  type: "PROP_UPDATE",
-                  targetVeId: targetNode.id,
-                  payload: { field: dbColumn, oldValue: originalValue, newValue }
-                });
-              } else {
+              if (!success) {
                 editableEl.innerText = originalValue;
               }
             },
@@ -605,9 +630,28 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         }
 
         if (isCodeMutation && node.properties.filePath && node.properties.veId) {
+          const field = text !== undefined ? "text" : className !== undefined ? "className" : "style";
+          const oldValue = field === "text"
+            ? (node.properties.textContent || "")
+            : field === "className"
+            ? (node.properties.className || "")
+            : (node.properties.style || {});
+          const newValue = field === "text" ? text : field === "className" ? className : style;
+
           mutateCode(node.properties.filePath, node.properties.veId, { className, style, text }).then((ok) => {
             if (ok) {
               addLog("success", `[AI Code Optimizer] AST element overrides applied successfully.`);
+              pushHistoryCommand({
+                id: Math.random().toString(36).substr(2, 9),
+                type: "CODE_MUTATION",
+                targetVeId: node.properties.veId,
+                payload: {
+                  field,
+                  oldValue,
+                  newValue,
+                  filePath: node.properties.filePath
+                }
+              });
             }
           });
           success = true;
@@ -633,7 +677,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               id: Math.random().toString(36).substr(2, 9),
               type: "PROP_UPDATE",
               targetVeId: node.id,
-              payload: { field: "bannerText", oldValue: oldBanner, newValue: newBanner }
+              payload: { field: "bannerText", oldValue: oldBanner, newValue: newBanner, table: "settings" }
             });
             
             if (promptLower.includes("premium") || promptLower.includes("vip")) {
@@ -643,7 +687,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                 id: Math.random().toString(36).substr(2, 9),
                 type: "PROP_UPDATE",
                 targetVeId: "node:database:user:IsPremium",
-                payload: { field: "IsPremium", oldValue: oldPremium, newValue: true }
+                payload: { field: "IsPremium", oldValue: oldPremium, newValue: true, table: "user" }
               });
             }
             
@@ -691,7 +735,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               id: Math.random().toString(36).substr(2, 9),
               type: "PROP_UPDATE",
               targetVeId: node.id,
-              payload: { field, oldValue, newValue }
+              payload: { field, oldValue, newValue, table }
             });
             success = true;
             addLog(
@@ -721,16 +765,27 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", backgroundColor: "#0c0c0e" }}>
       <TopBar />
 
-      <div style={{ display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }}>
+      <div
+        ref={containerRef}
+        style={{
+          display: "flex",
+          flex: 1,
+          overflow: "hidden",
+          minHeight: 0,
+          userSelect: isResizing ? "none" : "auto",
+          cursor: isResizing ? "col-resize" : "default"
+        }}
+      >
         {/* Left Pane: Canvas container */}
         <div
           style={{
-            flex: mode === "edit" ? 1.2 : 1,
+            width: mode === "edit" ? `${leftPanePercentage}%` : "100%",
+            flexShrink: 0,
             padding: "20px",
             display: "flex",
             flexDirection: "column",
-            borderRight: mode === "edit" ? "1px solid #27272a" : "none",
-            backgroundColor: "#0c0c0e"
+            backgroundColor: "#0c0c0e",
+            overflow: "hidden"
           }}
         >
           <div
@@ -763,7 +818,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               Active Port: 3000
             </span>
           </div>
-
+ 
           <div
             style={{
               flex: 1,
@@ -777,7 +832,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           >
             {/* HeaderToolbar */}
             <HeaderToolbar />
-
+ 
             <div
               ref={canvasRef}
               onMouseDown={handleCanvasMouseDown}
@@ -802,16 +857,47 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                 canvasRef={canvasRef}
                 handleDragStart={handleDragStart}
               />
-
+ 
               <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
-
+ 
               {children}
             </div>
           </div>
         </div>
-
+ 
+        {/* Resizable Divider Bar */}
+        {mode === "edit" && (
+          <div
+            onMouseDown={startResizing}
+            style={{
+              width: "6px",
+              cursor: "col-resize",
+              backgroundColor: isResizing ? "hsl(var(--accent-cyan))" : "#27272a",
+              transition: "background-color 0.15s",
+              position: "relative",
+              zIndex: 10,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0
+            }}
+            onMouseOver={(e) => {
+              if (!isResizing) e.currentTarget.style.backgroundColor = "#52525b";
+            }}
+            onMouseOut={(e) => {
+              if (!isResizing) e.currentTarget.style.backgroundColor = "#27272a";
+            }}
+          >
+            <div style={{ width: "2px", height: "24px", backgroundColor: "#a1a1aa", borderRadius: "1px" }}></div>
+          </div>
+        )}
+ 
         {/* Right Pane: Graph visualizer drawer */}
-        <Sidebar />
+        {mode === "edit" && (
+          <div style={{ width: `${100 - leftPanePercentage}%`, flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+            <Sidebar />
+          </div>
+        )}
       </div>
 
     </div>
