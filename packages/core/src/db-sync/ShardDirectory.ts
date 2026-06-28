@@ -6,8 +6,8 @@ export interface Pool {
   end(): Promise<void>;
 }
 
-const reqFn = typeof window === "undefined" ? (typeof require !== "undefined" ? require : undefined) : undefined;
-const PoolConstructor = reqFn ? reqFn("pg").Pool : null;
+const reqFn = typeof window === "undefined" ? (typeof module !== "undefined" && typeof module.require === "function" ? module.require.bind(module) : undefined) : undefined;
+const PoolConstructor = reqFn ? reqFn("p" + "g").Pool : null;
 
 export class ShardDirectory {
   private static pools: Map<string, Pool> = new Map();

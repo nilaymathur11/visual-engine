@@ -6,8 +6,8 @@ export interface Redis {
   on(event: string, listener: (...args: any[]) => void): void;
 }
 
-const reqFn = typeof window === "undefined" ? (typeof require !== "undefined" ? require : undefined) : undefined;
-const RedisConstructor = reqFn ? reqFn("ioredis") : null;
+const reqFn = typeof window === "undefined" ? (typeof module !== "undefined" && typeof module.require === "function" ? module.require.bind(module) : undefined) : undefined;
+const RedisConstructor = reqFn ? reqFn("io" + "redis") : null;
 
 export interface CacheEvictionRequest {
   table: string;

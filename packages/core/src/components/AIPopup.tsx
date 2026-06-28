@@ -69,11 +69,11 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     .map((id) => graphNodes.find((n) => n.id === id || n.properties.veId === id))
     .filter((n): n is any => {
       if (!n) return false;
-      if (n.type === "Component") return true;
       const isTextTag = [
         "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "label", "a", "button", "small", "strong", "em"
       ].includes(n.properties.tagName?.toLowerCase());
-      return isTextTag || (n.properties.textContent && n.properties.textContent.trim().length > 0);
+      const hasDbBinding = !!(n.properties.dbTable && n.properties.dbColumn);
+      return isTextTag || hasDbBinding;
     });
 
   const hasTextNode = textNodes.length > 0;
@@ -93,7 +93,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             ? "translateY(-100%) translateY(-12px)"
             : `translateY(${marqueeRect ? marqueeRect.height : 0}px) translateY(12px)`,
         width: "330px",
-        zIndex: 1000,
+        zIndex: 10000,
         display: "flex",
         flexDirection: "column",
         gap: "8px",

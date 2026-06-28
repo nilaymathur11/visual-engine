@@ -1,7 +1,7 @@
 {
   "user": {
     "username": "nilay_mathur",
-    "IsPremium": false,
+    "IsPremium": true,
     "role": "User",
     "bannerText": "Welcome to visualengine-demo"
   },
