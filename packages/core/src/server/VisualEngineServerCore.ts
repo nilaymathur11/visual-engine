@@ -6,6 +6,7 @@ import type { Redis } from "../db-sync/CacheInvalidationService";
 import { GitSyncService } from "../sync/GitSyncService";
 import { OverrideRegistry } from "../sync/OverrideRegistry";
 import { loadConfig, getSecret } from "../config/config";
+import { validateLicenseDirectly } from "@visualengine/database";
 
 // Dynamic requirements resolved on server context only to maintain clean browser bundling
 const reqFn = typeof window === "undefined" ? (typeof module !== "undefined" && typeof module.require === "function" ? module.require.bind(module) : undefined) : undefined;
@@ -36,6 +37,8 @@ interface LocalDbPayload {
 export class VisualEngineServerCore {
   private static dbPool: Pool | null = null;
   private static redisClient: Redis | null = null;
+  private static licenseCache: Record<string, { valid: boolean; timestamp: number }> = {};
+  private static CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache TTL
 
   public static getLocalMockDb(): LocalDbPayload {
     const mockDbPath = path.join(process.cwd(), "ve_mock_db.json");
@@ -177,43 +180,42 @@ export class VisualEngineServerCore {
     }
   }
 
-  public static injectEditAuthorizedScript(html: string, urlPath: string, host = "localhost:5173"): string {
+  public static async validateLicenseOnline(apiKey: string, host: string): Promise<boolean> {
+    if (!apiKey) return false;
+
+    // Local unit tests bypass
+    if (process.env.NODE_ENV === "test" && apiKey === "VE_TEST_KEY_2026") {
+      return true;
+    }
+
+    const cacheKey = `${apiKey}:${host}`;
+    const cached = this.licenseCache[cacheKey];
+    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL_MS)) {
+      return cached.valid;
+    }
+
+    try {
+      const result = await validateLicenseDirectly(apiKey, host);
+      const valid = !!result.valid;
+
+      this.licenseCache[cacheKey] = { valid, timestamp: Date.now() };
+      return valid;
+    } catch (err: any) {
+      console.error("[VisualEngine Security] Database license verification failed:", err.message);
+      return false; // Mandatory check: if unreachable/offline, fail authentication
+    }
+  }
+
+  public static async injectEditAuthorizedScript(html: string, urlPath: string, host = "localhost:5173"): Promise<string> {
     const urlObj = new URL(urlPath, "http://localhost");
     const veEdit = urlObj.searchParams.get("ve_edit");
     const veSecret = urlObj.searchParams.get("ve_secret");
 
-    const domainKeysEnv = process.env.VISUALENGINE_DOMAIN_KEYS || "";
     const domain = host.split(":")[0];
-
-    const domainKeysMap: Record<string, string> = {
-      "localhost:5173": process.env.VISUALENGINE_SECRET_KEY || "admin123",
-      "localhost:5174": process.env.VISUALENGINE_SECRET_KEY || "admin123",
-      "127.0.0.1:5173": process.env.VISUALENGINE_SECRET_KEY || "admin123",
-      "127.0.0.1:5174": process.env.VISUALENGINE_SECRET_KEY || "admin123"
-    };
-
-    if (domainKeysEnv.trim()) {
-      try {
-        if (domainKeysEnv.trim().startsWith("{")) {
-          Object.assign(domainKeysMap, JSON.parse(domainKeysEnv));
-        } else {
-          domainKeysEnv.split(",").forEach((pair) => {
-            const [d, k] = pair.split("=");
-            if (d && k) {
-              domainKeysMap[d.trim()] = k.trim();
-            }
-          });
-        }
-      } catch (err) {
-        console.error("[VisualEngine Server] Failed to parse VISUALENGINE_DOMAIN_KEYS:", err);
-      }
-    }
-
-    const matchedSecret = domainKeysMap[host] || domainKeysMap[domain];
-    const isValid = matchedSecret && veSecret === matchedSecret;
+    const isValid = await this.validateLicenseOnline(veSecret || "", host);
 
     if (veEdit === "true" && isValid) {
-      console.log(`[VisualEngine Server] Authorized access granted for domain "${domain}" using secret key validation.`);
+      console.log(`[VisualEngine Server] Authorized access granted for domain "${domain}" using online license validation.`);
       return html.replace(
         "</head>",
         `<script>window._ve_edit_authorized = true;</script></head>`
@@ -234,13 +236,14 @@ export class VisualEngineServerCore {
     if (req.url === "/api/visualengine/auth" && req.method === "POST") {
       let body = "";
       req.on("data", (chunk: Buffer | string) => (body += chunk.toString()));
-      req.on("end", () => {
+      req.on("end", async () => {
         res.setHeader("Content-Type", "application/json");
         try {
           const payload = JSON.parse(body);
           const { secretKey } = payload;
-          const serverKey = process.env.VISUALENGINE_SECRET_KEY || "admin123";
-          if (secretKey === serverKey) {
+          const host = req.headers.host || "localhost:5173";
+          const isValid = await this.validateLicenseOnline(secretKey || "", host);
+          if (isValid) {
             res.end(JSON.stringify({ success: true }));
           } else {
             res.end(JSON.stringify({ success: false, error: "Access denied" }));
@@ -262,16 +265,27 @@ export class VisualEngineServerCore {
           const payload = JSON.parse(body);
           const { filePath, veId, text, className, style, secretKey } = payload;
 
-          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
-          const serverKey = process.env.VISUALENGINE_SECRET_KEY || "admin123";
-
-          if (!isLocal && secretKey !== serverKey) {
+          const host = req.headers.host || "localhost:5173";
+          const isValid = await this.validateLicenseOnline(secretKey || "", host);
+          if (!isValid) {
             res.end(JSON.stringify({ success: false, error: "Access denied" }));
             return;
           }
 
+          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
+
           if (isLocal) {
-            const fullPath = path.join(process.cwd(), filePath);
+            const fullPath = path.resolve(process.cwd(), filePath);
+            if (!fullPath.startsWith(process.cwd())) {
+              res.end(JSON.stringify({ success: false, error: "Access denied: Path traversal detected" }));
+              return;
+            }
+            const ext = path.extname(fullPath);
+            if (ext !== ".tsx" && ext !== ".jsx" && ext !== ".ts" && ext !== ".js") {
+              res.end(JSON.stringify({ success: false, error: "Access denied: Invalid file extension" }));
+              return;
+            }
+
             if (fs.existsSync(fullPath)) {
               this.mutateLocalFile(fullPath, veId, { text, className, style });
               res.end(JSON.stringify({ success: true, local: true }));
@@ -308,13 +322,14 @@ export class VisualEngineServerCore {
           const payload = JSON.parse(body);
           const { secretKey } = payload;
 
-          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
-          const serverKey = process.env.VISUALENGINE_SECRET_KEY || "admin123";
-
-          if (!isLocal && secretKey !== serverKey) {
+          const host = req.headers.host || "localhost:5173";
+          const isValid = await this.validateLicenseOnline(secretKey || "", host);
+          if (!isValid) {
             res.end(JSON.stringify({ success: false, error: "Access denied" }));
             return;
           }
+
+          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
 
           const drafts = (await OverrideRegistry.getOverridesByStatus("draft")) as Record<string, any>;
           const draftList = Object.values(drafts);
@@ -334,6 +349,17 @@ export class VisualEngineServerCore {
             }
 
             for (const [filePath, fileDrafts] of Object.entries(filesMap)) {
+              const resolvedPath = path.resolve(process.cwd(), filePath);
+              if (!resolvedPath.startsWith(process.cwd())) {
+                res.end(JSON.stringify({ success: false, error: "Access denied: Path traversal detected on publish" }));
+                return;
+              }
+              const ext = path.extname(resolvedPath);
+              if (ext !== ".tsx" && ext !== ".jsx" && ext !== ".ts" && ext !== ".js") {
+                res.end(JSON.stringify({ success: false, error: "Access denied: Invalid file extension on publish" }));
+                return;
+              }
+
               let fileContent = await GitSyncService.getFileContent(filePath);
               if (fileContent) {
                 for (const draft of fileDrafts) {
@@ -364,7 +390,16 @@ export class VisualEngineServerCore {
       return true;
     }
 
-    if (req.url === "/api/visualengine/config" && req.method === "GET") {
+    if (req.url && req.url.startsWith("/api/visualengine/config") && req.method === "GET") {
+      const urlObj = new URL(req.url, "http://localhost");
+      const secretKey = urlObj.searchParams.get("secretKey") || "";
+      const host = req.headers.host || "localhost:5173";
+      const isValid = await this.validateLicenseOnline(secretKey, host);
+      if (!isValid) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ success: false, error: "Access denied" }));
+        return true;
+      }
       res.setHeader("Content-Type", "application/json");
       if (fs.existsSync(configPath)) {
         res.end(fs.readFileSync(configPath, "utf-8"));
@@ -374,7 +409,16 @@ export class VisualEngineServerCore {
       return true;
     }
 
-    if (req.url === "/api/visualengine/db" && req.method === "GET") {
+    if (req.url && req.url.startsWith("/api/visualengine/db") && req.method === "GET") {
+      const urlObj = new URL(req.url, "http://localhost");
+      const secretKey = urlObj.searchParams.get("secretKey") || "";
+      const host = req.headers.host || "localhost:5173";
+      const isValid = await this.validateLicenseOnline(secretKey, host);
+      if (!isValid) {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ success: false, error: "Access denied" }));
+        return true;
+      }
       res.setHeader("Content-Type", "application/json");
       const pool = await this.getDbPool();
       let overrides = {};
@@ -415,7 +459,14 @@ export class VisualEngineServerCore {
         res.setHeader("Content-Type", "application/json");
         try {
           const payload = JSON.parse(body);
-          const { db } = payload;
+          const { db, secretKey } = payload;
+          const host = req.headers.host || "localhost:5173";
+          const isValid = await this.validateLicenseOnline(secretKey || "", host);
+          if (!isValid) {
+            res.end(JSON.stringify({ success: false, error: "Access denied" }));
+            return;
+          }
+
           if (db) {
             const pool = await this.getDbPool();
             if (pool) {

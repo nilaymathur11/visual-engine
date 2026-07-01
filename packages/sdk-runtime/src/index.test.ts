@@ -84,15 +84,24 @@ describe("SecureChannel key validation", () => {
         postMessage: vi.fn()
       }
     });
+
+    // Mock global fetch for licensing validation
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({ valid: true })
+    }));
   });
 
-  it("should validate the correct API key", () => {
+  it("should validate the correct API key", async () => {
     channel = new SecureChannel({
       onHandshakeSuccess: handshakeSuccess,
       onHandshakeExpired: handshakeExpired
     });
 
     channel.init();
+    
+    // Flush microtasks
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
     expect(handshakeSuccess).toHaveBeenCalled();
     expect(handshakeExpired).not.toHaveBeenCalled();
   });

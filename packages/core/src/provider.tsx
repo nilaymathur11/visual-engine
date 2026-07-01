@@ -104,15 +104,19 @@ export function VisualEngineProvider({
     const checkUrlAuth = () => {
       const params = new URLSearchParams(window.location.search);
       const hasEdit = params.get("ve_edit") === "true";
-      const hasSecret = params.get("ve_secret") !== null;
+      const veSecret = params.get("ve_secret");
 
       // Strict URL verification: key must be present in URL and validated by server script
-      if (!hasEdit || !hasSecret || (window as any)._ve_edit_authorized !== true) {
+      if (!hasEdit || !veSecret || (window as any)._ve_edit_authorized !== true) {
         setIsAuthorized(false);
         setMode("preview");
       } else {
         setIsAuthorized(true);
         setMode("edit");
+        if (veSecret && veSecret !== sessionStorage.getItem("ve_secret_key")) {
+          sessionStorage.setItem("ve_secret_key", veSecret);
+          setSecretKey(veSecret);
+        }
       }
     };
 
@@ -164,10 +168,13 @@ export function VisualEngineProvider({
   // Sync draft states on host updates and load configurations and database settings automatically
   useEffect(() => {
     const initializeEngine = async () => {
+      if (!isAuthorized || !secretKey) {
+        return;
+      }
       if (Object.keys(db).length === 0) {
         addLog("info", "[Core Engine] Retrieving scale configurations from workspace root...");
         try {
-          const configRes = await fetch("/api/visualengine/config");
+          const configRes = await fetch(`/api/visualengine/config?secretKey=${encodeURIComponent(secretKey)}`);
           const configData = await configRes.json();
           loadConfig(configData);
           addLog("success", `[Core Engine] Config loaded. scale: ${configData.scale}`);
@@ -177,7 +184,7 @@ export function VisualEngineProvider({
 
         addLog("info", "[Database Router] Connecting to write-through schema directory...");
         try {
-          const dbRes = await fetch("/api/visualengine/db");
+          const dbRes = await fetch(`/api/visualengine/db?secretKey=${encodeURIComponent(secretKey)}`);
           const dbData = await dbRes.json();
           if (dbData && dbData.user && dbData.settings) {
             setDraftDb({ user: dbData.user, settings: dbData.settings });
@@ -197,7 +204,7 @@ export function VisualEngineProvider({
     };
 
     initializeEngine();
-  }, [db]);
+  }, [db, isAuthorized, secretKey]);
 
   useEffect(() => {
     setDraftOffsets(offsets);
@@ -472,7 +479,7 @@ export function VisualEngineProvider({
           headers: {
             "Content-Type": "application/json"
           },
-          body: JSON.stringify({ db: draftDb, offsets: draftOffsets })
+          body: JSON.stringify({ db: draftDb, offsets: draftOffsets, secretKey })
         })
           .then((res) => res.json())
           .then((data) => {

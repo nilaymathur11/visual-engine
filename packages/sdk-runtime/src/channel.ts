@@ -54,8 +54,24 @@ export class SecureChannel {
     }
   };
 
-  private validateKey(apiKey: string, origin?: string, sourceWindow?: Window) {
-    if (apiKey === "VE_TEST_KEY_2026") {
+  private async validateKey(apiKey: string, origin?: string, sourceWindow?: Window) {
+    let isValid = false;
+
+    try {
+      const licenseServer = (window as any)._ve_license_server || "https://visual-engine-licensing.vercel.app/api/validate";
+      const response = await fetch(licenseServer, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey, domain: window.location.hostname })
+      });
+      const data = await response.json();
+      isValid = !!data.valid;
+    } catch (err) {
+      console.error("[SecureChannel] Online license verification failed:", err);
+      isValid = false;
+    }
+
+    if (isValid) {
       this.isHandshakeComplete = true;
       console.log("[SecureChannel] License key validated successfully.");
 

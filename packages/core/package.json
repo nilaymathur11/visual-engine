@@ -8,6 +8,7 @@
     "dev": "tsc -w"
   },
   "dependencies": {
+    "@visualengine/database": "workspace:*",
     "@visualengine/graph-core": "workspace:*",
     "@visualengine/sdk-runtime": "workspace:*",
     "@visualengine/shared": "workspace:*",

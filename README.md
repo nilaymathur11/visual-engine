@@ -358,6 +358,12 @@ To prevent credentials leakages, **never write database passwords, tokens, or AP
 1. Map configuration keys to **environment variable reference names** (e.g. `"connectionStringEnvVar": "DATABASE_URL_REGION_US_EAST"`).
 2. Set these variables dynamically in your server environments. The engine resolves values via safe `process.env` lookups at runtime.
 
+### Client-Side Environment Variables
+Integrating applications only need to set the following environment variables:
+
+- **`VISUALENGINE_SECRET_KEY`**: (Required) Your VisualEngine API / License key (e.g., `ve_pk_live_...`). This is required to authorize the visual overlays and execute server mutation requests.
+- **`VISUALENGINE_LICENSE_SERVER`**: (Optional) Overrides the default validation server URL (`https://visual-engine-licensing.vercel.app/api/validate`).
+
 ### Backwards Compatibility (Single DB & Small Projects)
 For smaller projects (like our `mvp-demo` app), this feature works **out of the box with zero configuration**:
 - If no configurations are specified, the router defaults to your local primary pool (`DATABASE_URL` fallback).

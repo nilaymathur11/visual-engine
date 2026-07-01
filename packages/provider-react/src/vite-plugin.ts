@@ -18,7 +18,7 @@ export interface LitePlugin {
   config?: () => Record<string, unknown>;
   transform?: (code: string, id: string) => unknown;
   configureServer?: (server: LiteDevServer) => void;
-  transformIndexHtml?: (html: string, ctx: any) => string;
+  transformIndexHtml?: (html: string, ctx: any) => string | Promise<string>;
 }
 
 export function vitePlugin(): LitePlugin {
@@ -70,9 +70,9 @@ export function vitePlugin(): LitePlugin {
       }
     },
 
-    transformIndexHtml(html: string, ctx: any) {
+    async transformIndexHtml(html: string, ctx: any) {
       const host = ctx.req?.headers.host || "localhost:5173";
-      return VisualEngineServerCore.injectEditAuthorizedScript(html, ctx.originalUrl || "", host);
+      return await VisualEngineServerCore.injectEditAuthorizedScript(html, ctx.originalUrl || "", host);
     },
 
     configureServer(server: LiteDevServer) {

@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VisualEngine Pitch Deck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-space: #07070a;
+      --bg-slide: #0d0e12;
+      --border: #222530;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --primary: #06b6d4;
+      --primary-gradient: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+      --accent-purple: #a855f7;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: var(--bg-space);
+      color: var(--text-main);
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      position: relative;
+    }
+    
+    /* Presentation Stage (Full Screen) */
+    .presentation-container {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-slide);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* Slide Shell */
+    .slide {
+      display: none;
+      flex: 1;
+      padding: 64px 120px;
+      position: relative;
+      flex-direction: column;
+      justify-content: center;
+      opacity: 0;
+      transform: scale(0.98);
+      transition: opacity 0.4s ease-out, transform 0.4s ease-out;
+      max-width: 1200px;
+      margin: 0 auto;
+      width: 100%;
+      height: calc(100vh - 64px);
+    }
+    .slide.active {
+      display: flex;
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Extremity Navigation Arrows */
+    .side-nav-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 60px;
+      height: 60px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      color: var(--text-main);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 300;
+      transition: all 0.2s ease;
+      z-index: 100;
+      outline: none;
+      user-select: none;
+    }
+    .side-nav-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: var(--primary);
+      color: #22d3ee;
+      transform: translateY(-50%) scale(1.05);
+    }
+    .side-nav-btn:disabled {
+      opacity: 0.1;
+      cursor: not-allowed;
+    }
+    .side-nav-left {
+      left: 32px;
+    }
+    .side-nav-right {
+      right: 32px;
+    }
+
+    /* Slide Number Indicator */
+    .slide-footer {
+      position: absolute;
+      bottom: 24px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .slide-number {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      background: rgba(13, 14, 18, 0.6);
+      padding: 6px 16px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+    }
+
+    /* Typography */
+    h1, h2, h3 {
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .title-large {
+      font-size: 56px;
+      line-height: 1.1;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 16px;
+    }
+    .slide-title {
+      font-size: 36px;
+      color: var(--text-main);
+      margin-bottom: 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .slide-title::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 28px;
+      background: var(--primary-gradient);
+      border-radius: 2px;
+    }
+    p {
+      color: var(--text-muted);
+      font-size: 16px;
+      line-height: 1.6;
+    }
+
+    /* Layout Grids */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 40px;
+    }
+    .card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: #3b82f6;
+    }
+    .card h3 {
+      font-size: 20px;
+      margin-bottom: 12px;
+      color: var(--text-main);
+    }
+    .card p {
+      font-size: 14.5px;
+    }
+    
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+      background: rgba(6, 182, 212, 0.1);
+      padding: 4px 8px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 16px;
+    }
+
+    /* Comparison Table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+    }
+    th, td {
+      padding: 16px 20px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 15px;
+    }
+    th {
+      font-weight: 700;
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.01);
+    }
+    td {
+      color: var(--text-muted);
+    }
+    tr:last-child td {
+      border-bottom: none;
+    }
+    .highlight-column {
+      color: #22d3ee;
+      font-weight: 600;
+      background: rgba(6, 182, 212, 0.02);
+    }
+
+    /* Flow Chart styling */
+    .flow-container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 32px 0;
+      padding: 20px;
+      background: rgba(255, 255, 255, 0.01);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .flow-node {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 24px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .flow-node.highlight {
+      border-color: var(--primary);
+      background: rgba(6, 182, 212, 0.05);
+      color: #22d3ee;
+    }
+    .flow-arrow {
+      color: var(--text-muted);
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    /* Instructions overlay */
+    .keyboard-hint {
+      position: absolute;
+      bottom: 24px;
+      right: 32px;
+      font-size: 12px;
+      color: var(--text-muted);
+      opacity: 0.4;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="presentation-container">
+
+    <!-- Extremity Nav Control Buttons -->
+    <button class="side-nav-btn side-nav-left" id="prev-btn" onclick="changeSlide(-1)" disabled>&lsaquo;</button>
+    <button class="side-nav-btn side-nav-right" id="next-btn" onclick="changeSlide(1)">&rsaquo;</button>
+
+    <!-- Slide 1: Title -->
+    <div class="slide active" id="slide-1">
+      <div>
+        <span class="badge">Seed Round Pitch Deck</span>
+        <h1 class="title-large">VisualEngine</h1>
+        <p style="font-size: 24px; color: var(--text-main); margin-bottom: 24px; font-weight: 500;">
+          Visual Power Without Code Constraints
+        </p>
+        <p style="max-width: 700px; font-size: 16px;">
+          A bi-directional, zero-lock-in visual editing and database routing engine that hooks directly into standard React & Next.js production codebases.
+        </p>
+      </div>
+    </div>
+
+    <!-- Slide 2: The Problem -->
+    <div class="slide" id="slide-2">
+      <h2 class="slide-title">The Core Problem</h2>
+      <div class="grid-3">
+        <div class="card">
+          <div class="badge" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">Handoff Gap</div>
+          <h3>Developer Handoff Wall</h3>
+          <p>Designing in Figma and coding in React creates constant feedback loops. Every copy change or styling adjustment requires developer time.</p>
+        </div>
+        <div class="card">
+          <div class="badge" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">Lock-in</div>
+          <h3>Proprietary No-Code Trap</h3>
+          <p>Wix & Webflow lock codebases into proprietary clouds, exporting unmaintainable HTML/CSS that developers cannot integrate with custom APIs.</p>
+        </div>
+        <div class="card">
+          <div class="badge" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">Data Drift</div>
+          <h3>Database Disconnection</h3>
+          <p>Database values remain separated from visual editing canvases, requiring manual database entries to update static user settings or landing page copies.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 3: Our Solution -->
+    <div class="slide" id="slide-3">
+      <h2 class="slide-title">Our Solution</h2>
+      <p style="margin-bottom: 12px;">VisualEngine turns the client browser into a direct writing terminal for source code and databases:</p>
+      
+      <div class="flow-container">
+        <div class="flow-node">1. Visual Canvas Input</div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-node highlight">2. VisualEngine Middleware</div>
+        <div class="flow-arrow">&rarr;</div>
+        <div class="flow-node">3a. AST Code Rewriter</div>
+        <div class="flow-arrow">&amp;</div>
+        <div class="flow-node">3b. DB Shards Router</div>
+      </div>
+
+      <div class="grid-2" style="margin-top: 16px;">
+        <div>
+          <h3 style="font-size: 18px; margin-bottom: 8px; color: var(--text-main);">AST Code Mutation</h3>
+          <p style="font-size: 14.5px;">Parses your component structures dynamically and transforms source code files on disk, preserving styling configs and code styling.</p>
+        </div>
+        <div>
+          <h3 style="font-size: 18px; margin-bottom: 8px; color: var(--text-main);">SQL Connection Router</h3>
+          <p style="font-size: 14.5px;">Bypasses filesystem overrides for bound components, writing database cells directly to sharded servers and triggering instant cache clears.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 4: Technology Simply Explained -->
+    <div class="slide" id="slide-4">
+      <h2 class="slide-title">Technology Simply Explained</h2>
+      <div class="grid-2">
+        <div class="card">
+          <h3 style="color: #22d3ee;">1. Build-Time Annotation</h3>
+          <p>Babel/SWC compiler plugins analyze JSX files at compile-time, injecting metadata coordinates (data-ve-id tags) directly into DOM elements.</p>
+        </div>
+        <div class="card">
+          <h3 style="color: #22d3ee;">2. Runtime Knowledge Graph</h3>
+          <p>At canvas boot, the engine builds a semantic relation graph mapping HTML nodes back to their source files and database schemas.</p>
+        </div>
+        <div class="card">
+          <h3 style="color: #22d3ee;">3. AST Code Mutator</h3>
+          <p>Visual changes locate coordinates via coordinates. The server loads the target file, mutates only that JSX tag node, and writes clean code to disk.</p>
+        </div>
+        <div class="card">
+          <h3 style="color: #22d3ee;">4. Sharding Connection Router</h3>
+          <p>Dynamically partitions database changes across pools and notifies Redis clusters to evict stale caches instantly.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 5: Competitor Landscape -->
+    <div class="slide" id="slide-5">
+      <h2 class="slide-title">Competitor Landscape</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Feature</th>
+            <th>Wix / Webflow</th>
+            <th>Builder.io / Plasmic</th>
+            <th class="highlight-column">VisualEngine</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Hosting Lock-in</td>
+            <td>High (Proprietary cloud)</td>
+            <td>Medium (API calls)</td>
+            <td class="highlight-column">None (Self-hosted)</td>
+          </tr>
+          <tr>
+            <td>Output Code Quality</td>
+            <td>Spaghetti HTML/CSS</td>
+            <td>Heavy runtime JS payloads</td>
+            <td class="highlight-column">Clean JSX Component Files</td>
+          </tr>
+          <tr>
+            <td>Database Sync</td>
+            <td>Proprietary DBs only</td>
+            <td>External headless API</td>
+            <td class="highlight-column">Direct SQL Shard Mutator</td>
+          </tr>
+          <tr>
+            <td>Developer Overhead</td>
+            <td>Must rewrite site completely</td>
+            <td>Complex schema configs</td>
+            <td class="highlight-column">Zero (Simple plugin import)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Slide 6: Why We Are Ahead of Time -->
+    <div class="slide" id="slide-6">
+      <h2 class="slide-title">Why We Are Ahead of Time</h2>
+      <div class="grid-3">
+        <div class="card">
+          <h3 style="color: #22d3ee; margin-bottom: 6px;">Zero SDK Footprint</h3>
+          <p>All canvas editor engines and layout indicators compile out of the final bundle. Users load ultra-fast pages with zero runtime size overhead.</p>
+        </div>
+        <div class="card">
+          <h3 style="color: #22d3ee; margin-bottom: 6px;">Automatic Cache Clears</h3>
+          <p>Any visual cell change triggers database shard writes, broadcasting evictions to active Redis nodes for instant updates.</p>
+        </div>
+        <div class="card">
+          <h3 style="color: #22d3ee; margin-bottom: 6px;">Secure-by-Design</h3>
+          <p>Authentications and secrets are verified securely on the server-side, preventing layout coordinate exposure.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slide 7: Why Every Project Needs This Engine -->
+    <div class="slide" id="slide-7">
+      <h2 class="slide-title">Why Every Project Needs VisualEngine</h2>
+      <div class="grid-2">
+        <div>
+          <h3 style="font-size: 20px; margin-bottom: 12px; color: var(--text-main);">The Standard Visual Layer</h3>
+          <p style="margin-bottom: 12px;">Just as Tailwind CSS became the standard utility layout layer, VisualEngine is designed to be the default visual editing layer for all modern codebases.</p>
+          <p>It acts as a plugin rather than an alternative, allowing companies to convert standard React apps into visual editors in 10 minutes.</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 16px; justify-content: center;">
+          <div class="card" style="padding: 16px 20px;">
+            <div style="font-size: 28px; font-weight: 800; color: #22d3ee;">+18%</div>
+            <div style="font-size: 14px; color: var(--text-muted);">Developer Productivity (no minor copy tasks)</div>
+          </div>
+          <div class="card" style="padding: 16px 20px;">
+            <div style="font-size: 28px; font-weight: 800; color: #a855f7;">10 Mins</div>
+            <div style="font-size: 14px; color: var(--text-muted);">Average integration setup timeline</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Centered Slide Number Indicator at Bottom -->
+    <div class="slide-footer">
+      <div class="slide-number" id="slide-num-indicator">Slide 1 / 7</div>
+    </div>
+    
+    <div class="keyboard-hint">Arrows / Spacebar to navigate</div>
+
+  </div>
+
+  <script>
+    let currentSlide = 1;
+    const totalSlides = 7;
+
+    function changeSlide(direction) {
+      const activeSlide = document.getElementById('slide-' + currentSlide);
+      if (activeSlide) {
+        activeSlide.classList.remove('active');
+      }
+
+      currentSlide += direction;
+      if (currentSlide < 1) currentSlide = 1;
+      if (currentSlide > totalSlides) currentSlide = totalSlides;
+
+      const newSlide = document.getElementById('slide-' + currentSlide);
+      if (newSlide) {
+        newSlide.classList.add('active');
+      }
+
+      // Update indicator
+      document.getElementById('slide-num-indicator').innerText = `Slide ${currentSlide} / ${totalSlides}`;
+
+      // Update buttons disable state
+      document.getElementById('prev-btn').disabled = currentSlide === 1;
+      document.getElementById('next-btn').disabled = currentSlide === totalSlides;
+    }
+
+    // Keyboard controls
+    document.addEventListener('keydown', function(event) {
+      if (event.key === 'ArrowRight' || event.key === ' ') {
+        if (currentSlide < totalSlides) {
+          changeSlide(1);
+        }
+      } else if (event.key === 'ArrowLeft') {
+        if (currentSlide > 1) {
+          changeSlide(-1);
+        }
+      }
+    });
+  </script>
+</body>
+</html>
