@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-var-requires, @typescript-eslint/no-explicit-any */
 import type { IncomingMessage, ServerResponse } from "http";
 import * as babel from "@babel/core";
 import { visualEngineBabelPlugin } from "./babel-plugin";
@@ -23,8 +24,9 @@ export function visualEnginePlugin(): any {
         },
         resolve: {
           alias: {
-            "react": path.resolve(process.cwd(), "node_modules/react"),
-            "react-dom": path.resolve(process.cwd(), "node_modules/react-dom")
+            "react/jsx-dev-runtime": "react/jsx-dev-runtime",
+            "react/jsx-runtime": "react/jsx-runtime",
+            react: "react"
           }
         },
         build: {
@@ -36,12 +38,13 @@ export function visualEnginePlugin(): any {
     },
 
     transform(code: string, id: string) {
-      if (
-        (id.endsWith(".tsx") || id.endsWith(".jsx")) &&
-        !id.includes("node_modules") &&
-        !id.includes("virtual:")
-      ) {
+      if (id.includes("node_modules")) return;
+      
+      const fileExt = path.extname(id);
+      if (fileExt === ".tsx" || fileExt === ".jsx") {
         const relativePath = path.relative(process.cwd(), id);
+        
+        // Compile using babel to inject AST tags
         const result = babel.transformSync(code, {
           filename: id,
           presets: [
@@ -51,9 +54,7 @@ export function visualEnginePlugin(): any {
           plugins: [
             visualEngineBabelPlugin(relativePath)
           ],
-          sourceMaps: true,
-          configFile: false,
-          babelrc: false
+          sourceMaps: true
         });
 
         if (result) {
