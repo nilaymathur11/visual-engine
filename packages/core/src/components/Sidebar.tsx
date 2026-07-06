@@ -11,7 +11,7 @@ export function Sidebar() {
   if (mode !== "edit") return null;
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", height: "100%" }}>
       <div
         style={{
           flex: "1 1 0%",
@@ -20,7 +20,7 @@ export function Sidebar() {
           display: "flex",
           flexDirection: "column",
           borderBottom: "1px solid #27272a",
-          overflow: "hidden"
+          overflowY: "auto"
         }}
       >
         <h3

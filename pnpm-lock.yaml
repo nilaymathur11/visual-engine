@@ -160,6 +160,21 @@ importers:
 
   packages/core:
     dependencies:
+      '@babel/core':
+        specifier: ^7.24.6
+        version: 7.29.7
+      '@babel/generator':
+        specifier: ^7.24.6
+        version: 7.29.7
+      '@babel/parser':
+        specifier: ^7.24.6
+        version: 7.29.7
+      '@babel/traverse':
+        specifier: ^7.24.6
+        version: 7.29.7
+      '@babel/types':
+        specifier: ^7.24.6
+        version: 7.29.7
       '@visualengine/database':
         specifier: workspace:*
         version: link:../database
@@ -222,6 +237,9 @@ importers:
 
   packages/graph-core:
     dependencies:
+      '@visualengine/database':
+        specifier: workspace:*
+        version: link:../database
       zod:
         specifier: ^3.23.8
         version: 3.25.76
@@ -238,6 +256,9 @@ importers:
       '@visualengine/graph-core':
         specifier: workspace:*
         version: link:../graph-core
+      '@visualengine/provider-react':
+        specifier: workspace:*
+        version: link:../provider-react
       glob:
         specifier: ^10.4.1
         version: 10.5.0
@@ -263,6 +284,12 @@ importers:
       '@babel/parser':
         specifier: ^7.24.6
         version: 7.29.7
+      '@babel/preset-react':
+        specifier: ^7.24.6
+        version: 7.29.7(@babel/core@7.29.7)
+      '@babel/preset-typescript':
+        specifier: ^7.24.6
+        version: 7.29.7(@babel/core@7.29.7)
       '@babel/traverse':
         specifier: ^7.24.6
         version: 7.29.7
@@ -297,9 +324,6 @@ importers:
         specifier: ^8.1.0
         version: 8.1.0(@types/node@26.0.1)
     devDependencies:
-      '@babel/preset-react':
-        specifier: ^7.29.7
-        version: 7.29.7(@babel/core@7.29.7)
       '@swc/core':
         specifier: ^1.15.43
         version: 1.15.43
@@ -388,6 +412,25 @@ importers:
       '@types/react':
         specifier: ^18.0.0
         version: 18.3.31
+      typescript:
+        specifier: ^5.4.5
+        version: 5.9.3
+
+  packages/visual-engine:
+    dependencies:
+      '@visualengine/core':
+        specifier: workspace:*
+        version: link:../core
+      '@visualengine/provider-nextjs':
+        specifier: workspace:*
+        version: link:../provider-nextjs
+      '@visualengine/provider-react':
+        specifier: workspace:*
+        version: link:../provider-react
+      '@visualengine/sdk-runtime':
+        specifier: workspace:*
+        version: link:../sdk-runtime
+    devDependencies:
       typescript:
         specifier: ^5.4.5
         version: 5.9.3

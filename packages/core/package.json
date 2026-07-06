@@ -15,7 +15,12 @@
     "@visualengine/types": "workspace:*",
     "ioredis": "^5.11.1",
     "lucide-react": "^1.21.0",
-    "pg": "^8.22.0"
+    "pg": "^8.22.0",
+    "@babel/core": "^7.24.6",
+    "@babel/generator": "^7.24.6",
+    "@babel/parser": "^7.24.6",
+    "@babel/traverse": "^7.24.6",
+    "@babel/types": "^7.24.6"
   },
   "peerDependencies": {
     "react": "^19.2.7",

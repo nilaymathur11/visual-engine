@@ -1,36 +1,31 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import type { IncomingMessage, ServerResponse } from "http";
 import * as babel from "@babel/core";
 import { visualEngineBabelPlugin } from "./babel-plugin";
 import * as path from "path";
 import * as fs from "fs";
 import { VisualEngineServerCore } from "@visualengine/core/dist/server/VisualEngineServerCore";
+const babelPresetReact = require("@babel/preset-react");
+const babelPresetTypescript = require("@babel/preset-typescript");
 
-export interface LiteDevServer {
-  middlewares: {
-    use: (fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void;
-  };
-}
-
-export interface LitePlugin {
-  name: string;
-  enforce?: "pre" | "post";
-  config?: () => Record<string, unknown>;
-  transform?: (code: string, id: string) => unknown;
-  configureServer?: (server: LiteDevServer) => void;
-  transformIndexHtml?: (html: string, ctx: any) => string | Promise<string>;
-}
-
-export function vitePlugin(): LitePlugin {
+export function visualEnginePlugin(): any {
   return {
     name: "vite-plugin-visual-engine",
     enforce: "pre",
-
     config() {
       return {
         optimizeDeps: {
           exclude: ["pg", "ioredis"],
-          include: ["@visualengine/core"]
+          include: [
+            "visual-engine",
+            "@visualengine/core",
+            "@visualengine/sdk-runtime"
+          ]
+        },
+        resolve: {
+          alias: {
+            "react": path.resolve(process.cwd(), "node_modules/react"),
+            "react-dom": path.resolve(process.cwd(), "node_modules/react-dom")
+          }
         },
         build: {
           rollupOptions: {
@@ -50,8 +45,8 @@ export function vitePlugin(): LitePlugin {
         const result = babel.transformSync(code, {
           filename: id,
           presets: [
-            ["@babel/preset-react", { runtime: "automatic" }],
-            ["@babel/preset-typescript", { isTSX: true, allExtensions: true }]
+            [babelPresetReact, { runtime: "automatic" }],
+            [babelPresetTypescript, { isTSX: true, allExtensions: true }]
           ],
           plugins: [
             visualEngineBabelPlugin(relativePath)
@@ -75,7 +70,7 @@ export function vitePlugin(): LitePlugin {
       return await VisualEngineServerCore.injectEditAuthorizedScript(html, ctx.originalUrl || "", host);
     },
 
-    configureServer(server: LiteDevServer) {
+    configureServer(server: any) {
       // Auto-create local config file if it doesn't exist
       const configPath = path.join(process.cwd(), "visualengine.config.json");
       if (!fs.existsSync(configPath)) {
@@ -119,3 +114,5 @@ export function vitePlugin(): LitePlugin {
     }
   };
 }
+
+export { visualEnginePlugin as vitePlugin };

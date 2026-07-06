@@ -55,13 +55,13 @@ for (const file of viteFiles) {
 
 if (vitePath) {
   let content = fs.readFileSync(vitePath, "utf8");
-  if (!content.includes("vitePlugin")) {
+  if (!content.includes("visualEnginePlugin")) {
     console.log(`[VisualEngine Installer] Configuring Vite in ${path.basename(vitePath)}...`);
-    content = `import { vitePlugin } from "@visualengine/provider-react";\n` + content;
+    content = `import { visualEnginePlugin } from "visual-engine/config";\n` + content;
     if (content.includes("plugins: [")) {
-      content = content.replace("plugins: [", "plugins: [\n    vitePlugin(),");
+      content = content.replace("plugins: [", "plugins: [\n    visualEnginePlugin(),");
     } else if (content.includes("plugins:['")) {
-      content = content.replace("plugins:[", "plugins:[\n    vitePlugin(),");
+      content = content.replace("plugins:[", "plugins:[\n    visualEnginePlugin(),");
     }
     fs.writeFileSync(vitePath, content, "utf8");
     console.log("[VisualEngine Installer] Configured Vite plugin successfully.");
@@ -81,17 +81,17 @@ for (const file of nextFiles) {
 
 if (nextPath) {
   let content = fs.readFileSync(nextPath, "utf8");
-  if (!content.includes("nextPlugin")) {
+  if (!content.includes("withVisualEngine")) {
     console.log(`[VisualEngine Installer] Configuring Next.js in ${path.basename(nextPath)}...`);
     if (path.extname(nextPath) === ".js") {
-      content = `const { nextPlugin } = require("@visualengine/provider-react");\n` + content;
+      content = `const { withVisualEngine } = require("visual-engine/config");\n` + content;
       if (content.includes("module.exports =")) {
-        content = content.replace(/module\.exports\s*=\s*(.*);?/, "module.exports = nextPlugin($1);");
+        content = content.replace(/module\.exports\s*=\s*(.*);?/, "module.exports = withVisualEngine($1);");
       }
     } else {
-      content = `import { nextPlugin } from "@visualengine/provider-react";\n` + content;
+      content = `import { withVisualEngine } from "visual-engine/config";\n` + content;
       if (content.includes("export default")) {
-        content = content.replace(/export\s+default\s+(.*);?/, "export default nextPlugin($1);");
+        content = content.replace(/export\s+default\s+(.*);?/, "export default withVisualEngine($1);");
       }
     }
     fs.writeFileSync(nextPath, content, "utf8");
@@ -103,11 +103,11 @@ if (nextPath) {
 const webpackPath = path.join(projectRoot, "webpack.config.js");
 if (fs.existsSync(webpackPath)) {
   let content = fs.readFileSync(webpackPath, "utf8");
-  if (!content.includes("webpackPlugin")) {
+  if (!content.includes("visualEnginePlugin")) {
     console.log("[VisualEngine Installer] Configuring Webpack in webpack.config.js...");
-    content = `const { webpackPlugin } = require("@visualengine/provider-react");\n` + content;
+    content = `const { visualEnginePlugin } = require("visual-engine/config");\n` + content;
     if (content.includes("plugins: [")) {
-      content = content.replace("plugins: [", "plugins: [\n    webpackPlugin(),");
+      content = content.replace("plugins: [", "plugins: [\n    visualEnginePlugin(),");
     }
     fs.writeFileSync(webpackPath, content, "utf8");
     console.log("[VisualEngine Installer] Configured Webpack plugin successfully.");

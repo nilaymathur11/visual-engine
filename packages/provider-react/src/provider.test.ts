@@ -1,10 +1,19 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as babel from "@babel/core";
 import * as fs from "fs";
 import * as path from "path";
 import { ReactKnowledgeProvider, visualEngineBabelPlugin } from "./index";
 import { GraphCompilerContext } from "@visualengine/graph-core";
 import { globalASTCache } from "./parser";
+
+vi.mock("@visualengine/database", () => ({
+  validateLicenseDirectly: vi.fn().mockImplementation(async (key: string) => {
+    if (key === "INVALID_KEY") {
+      return { valid: false, reason: "Invalid or missing API License Key" };
+    }
+    return { valid: true };
+  })
+}));
 
 describe("VisualEngine Compiler tests", () => {
   const tempDir = path.join(__dirname, "../temp-test-workspace");

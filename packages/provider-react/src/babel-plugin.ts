@@ -6,12 +6,89 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
   return {
     name: "visualengine-babel-instrumenter",
     visitor: {
+      JSXElement(jsxElementPath: NodePath<t.JSXElement>, state: PluginPass) {
+        const openingElement = jsxElementPath.node.openingElement;
+        const tagNameNode = openingElement.name;
+        
+        let tagName = "element";
+        if (t.isJSXIdentifier(tagNameNode)) {
+          tagName = tagNameNode.name;
+        } else if (t.isJSXMemberExpression(tagNameNode)) {
+          tagName = tagNameNode.property.name;
+        }
+        
+        // Check if it's an uppercase React component or Icon
+        if (/^[A-Z]/.test(tagName) && tagName !== "Fragment" && !tagName.startsWith("React.")) {
+          // Check if already wrapped
+          if (
+            jsxElementPath.parentPath.isJSXElement() &&
+            t.isJSXIdentifier(jsxElementPath.parentPath.node.openingElement.name) &&
+            jsxElementPath.parentPath.node.openingElement.name.name === "span" &&
+            jsxElementPath.parentPath.node.openingElement.attributes.some(
+              (attr) => t.isJSXAttribute(attr) && attr.name.name === "data-ve-id"
+            )
+          ) {
+            return;
+          }
+
+          const filePath =
+            typeof relativeFilePath === "string" && relativeFilePath
+              ? relativeFilePath
+              : state.file.opts.filename || "unknown.tsx";
+          const relPath = path.isAbsolute(filePath)
+            ? path.relative(process.cwd(), filePath)
+            : filePath;
+
+          let componentName = "AnonymousComponent";
+          let currentParent: NodePath<t.Node> | null = jsxElementPath.parentPath;
+          while (currentParent) {
+            if (currentParent.isFunctionDeclaration() && currentParent.node.id) {
+              componentName = currentParent.node.id.name;
+              break;
+            }
+            if (currentParent.isVariableDeclarator() && t.isIdentifier(currentParent.node.id)) {
+              componentName = currentParent.node.id.name;
+              break;
+            }
+            if (currentParent.isClassDeclaration() && currentParent.node.id) {
+              componentName = currentParent.node.id.name;
+              break;
+            }
+            currentParent = currentParent.parentPath;
+          }
+
+          const loc = jsxElementPath.node.loc;
+          const line = loc ? loc.start.line : 0;
+          const col = loc ? loc.start.column : 0;
+          const veId = `${relPath}:${componentName}:${tagName}:${line}:${col}`;
+
+          // Create <span style={{ display: "contents" }} data-ve-id="...">...</span>
+          const spanWrapper = t.jsxElement(
+            t.jsxOpeningElement(t.jsxIdentifier("span"), [
+              t.jsxAttribute(
+                t.jsxIdentifier("style"),
+                t.jsxExpressionContainer(
+                  t.objectExpression([
+                    t.objectProperty(t.identifier("display"), t.stringLiteral("contents"))
+                  ])
+                )
+              ),
+              t.jsxAttribute(t.jsxIdentifier("data-ve-id"), t.stringLiteral(veId)),
+              t.jsxAttribute(t.jsxIdentifier("data-ve-file"), t.stringLiteral(relPath))
+            ]),
+            t.jsxClosingElement(t.jsxIdentifier("span")),
+            [jsxElementPath.node]
+          );
+
+          jsxElementPath.replaceWith(spanWrapper);
+          jsxElementPath.skip();
+        }
+      },
       JSXOpeningElement(jsxPath: NodePath<t.JSXOpeningElement>, state: PluginPass) {
         const filePath =
           typeof relativeFilePath === "string" && relativeFilePath
             ? relativeFilePath
             : state.file.opts.filename || "unknown.tsx";
-        console.log("[Babel Plugin] Processing element in file:", filePath);
         const relPath = path.isAbsolute(filePath)
           ? path.relative(process.cwd(), filePath)
           : filePath;
@@ -53,6 +130,12 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
             return `${objName}.${node.property.name}`;
           };
           tagName = formatJSXMember(tagNameNode);
+        }
+
+        // Skip uppercase React components (like Icons, Router, etc.)
+        // We only instrument standard lowercase HTML elements.
+        if (/^[A-Z]/.test(tagName)) {
+          return;
         }
 
         const loc = jsxPath.node.loc;
@@ -106,20 +189,28 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
 
         // 1. Build properties list for defaultProps object
         const propsProperties: t.ObjectProperty[] = [];
+        let keyAttributeNode: t.JSXAttribute | null = null;
+
         jsxPath.node.attributes.forEach((attr) => {
-          if (t.isJSXAttribute(attr) && typeof attr.name.name === "string") {
-            const key = attr.name.name;
-            let val: t.Expression = t.booleanLiteral(true);
-            if (attr.value) {
-              if (t.isStringLiteral(attr.value)) {
-                val = attr.value;
-              } else if (t.isJSXExpressionContainer(attr.value)) {
-                if (!t.isJSXEmptyExpression(attr.value.expression)) {
-                  val = attr.value.expression;
+          if (t.isJSXAttribute(attr)) {
+            if (attr.name.name === "key") {
+              keyAttributeNode = attr;
+              return;
+            }
+            if (typeof attr.name.name === "string") {
+              const key = attr.name.name;
+              let val: t.Expression = t.booleanLiteral(true);
+              if (attr.value) {
+                if (t.isStringLiteral(attr.value)) {
+                  val = t.stringLiteral(attr.value.value);
+                } else if (t.isJSXExpressionContainer(attr.value)) {
+                  if (!t.isJSXEmptyExpression(attr.value.expression)) {
+                    val = attr.value.expression;
+                  }
                 }
               }
+              propsProperties.push(t.objectProperty(t.stringLiteral(key), val));
             }
-            propsProperties.push(t.objectProperty(t.stringLiteral(key), val));
           }
         });
 
@@ -144,11 +235,15 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         );
 
         // 3. Replace element attributes with spread and metadata
-        const metadataAttributes = [
+        const metadataAttributes: any[] = [
           t.jsxAttribute(t.jsxIdentifier("data-ve-id"), t.stringLiteral(veId)),
           t.jsxAttribute(t.jsxIdentifier("data-ve-file"), t.stringLiteral(relPath)),
           t.jsxSpreadAttribute(getOverrideCall)
         ];
+
+        if (keyAttributeNode) {
+          metadataAttributes.push(keyAttributeNode);
+        }
 
         if (dbTable && dbColumn) {
           const autoRecordId = `rec_${dbTable}`;

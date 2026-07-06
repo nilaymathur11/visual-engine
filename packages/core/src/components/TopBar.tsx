@@ -10,7 +10,11 @@ import {
   Sun,
   Moon,
   BookOpen,
-  Globe
+  Globe,
+  Monitor,
+  Tablet,
+  Smartphone,
+  Maximize
 } from "lucide-react";
 
 interface TopBarProps {
@@ -19,6 +23,8 @@ interface TopBarProps {
 
 export function TopBar({ onOpenDocs }: TopBarProps) {
   const {
+    canvasViewport,
+    setCanvasViewport,
     mode,
     setMode,
     selectedRole,
@@ -199,6 +205,46 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
         {mode === "edit" && (
           <>
+            <div
+              style={{
+                display: "flex",
+                background: "rgba(255, 255, 255, 0.03)",
+                border: "1px solid hsl(var(--border))",
+                borderRadius: "6px",
+                padding: "2px",
+                gap: "2px"
+              }}
+            >
+              {[
+                { id: "responsive", icon: Maximize, label: "Responsive" },
+                { id: "desktop", icon: Monitor, label: "PC" },
+                { id: "tablet", icon: Tablet, label: "Tablet" },
+                { id: "mobile", icon: Smartphone, label: "Mobile" },
+              ].map((vp) => (
+                <button
+                  key={vp.id}
+                  onClick={() => setCanvasViewport(vp.id as any)}
+                  style={{
+                    backgroundColor: canvasViewport === vp.id ? "rgba(255, 255, 255, 0.1)" : "transparent",
+                    color: canvasViewport === vp.id ? "hsl(var(--text-main))" : "hsl(var(--text-muted))",
+                    border: "none",
+                    borderRadius: "4px",
+                    padding: "4px 8px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    cursor: "pointer",
+                    transition: "all 0.2s"
+                  }}
+                  title={vp.label}
+                >
+                  <vp.icon size={13} />
+                </button>
+              ))}
+            </div>
+            
+            <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+
             <div
               style={{
                 display: "flex",

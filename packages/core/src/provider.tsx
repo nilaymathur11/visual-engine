@@ -30,6 +30,7 @@ export function VisualEngineProvider({
   // Initialize configuration
   const config = loadConfig(passedConfig);
   const [mode, setMode] = useState<"preview" | "edit">("preview");
+  const [canvasViewport, setCanvasViewport] = useState<"responsive" | "desktop" | "tablet" | "mobile">("responsive");
   const [localOverrides, setLocalOverridesState] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -196,7 +197,7 @@ export function VisualEngineProvider({
           }
           addLog("success", "[Database Router] Loaded live values from SQL Master database.");
         } catch (dbErr: any) {
-          addLog("warn", `[Database Router] Fallback to client mock state: ${dbErr.message}`);
+          addLog("error", `[Database Router] Database initialization failed: ${dbErr.message}`);
         }
       } else {
         setDraftDb(db);
@@ -578,6 +579,8 @@ export function VisualEngineProvider({
   return (
     <VisualEngineContext.Provider
       value={{
+        canvasViewport,
+        setCanvasViewport,
         mode,
         setMode,
         secretKey,

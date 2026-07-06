@@ -1,0 +1,29 @@
+{
+  "name": "visual-engine",
+  "version": "1.0.0",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./config": {
+      "types": "./config.d.ts",
+      "default": "./config.js"
+    }
+  },
+  "private": true,
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@visualengine/core": "workspace:*",
+    "@visualengine/provider-react": "workspace:*",
+    "@visualengine/provider-nextjs": "workspace:*",
+    "@visualengine/sdk-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

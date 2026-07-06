@@ -52,12 +52,11 @@ export function AkgTreeVisualizer() {
   return (
     <div
       style={{
-        flex: 1,
         backgroundColor: "var(--bg-card, #111113)",
         border: "1px solid hsl(var(--border))",
         borderRadius: "8px",
         padding: "12px",
-        overflowY: "auto"
+        marginBottom: "16px"
       }}
     >
       <div className="tree-container">

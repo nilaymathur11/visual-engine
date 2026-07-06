@@ -29,36 +29,11 @@ interface UserProfile {
   role: string;
 }
 
-interface LocalDbPayload {
-  user: UserProfile;
-  settings: UserSetting;
-}
-
 export class VisualEngineServerCore {
   private static dbPool: Pool | null = null;
   private static redisClient: Redis | null = null;
   private static licenseCache: Record<string, { valid: boolean; timestamp: number }> = {};
   private static CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache TTL
-
-  public static getLocalMockDb(): LocalDbPayload {
-    const mockDbPath = path.join(process.cwd(), "ve_mock_db.json");
-    if (fs.existsSync(mockDbPath)) {
-      try {
-        return JSON.parse(fs.readFileSync(mockDbPath, "utf-8"));
-      } catch (e) {
-        // ignore parser failures
-      }
-    }
-    return {
-      user: { username: "nilay_mathur", IsPremium: false, role: "User" },
-      settings: { bannerText: "Welcome to visualengine-demo" }
-    };
-  }
-
-  public static saveLocalMockDb(data: LocalDbPayload): void {
-    const mockDbPath = path.join(process.cwd(), "ve_mock_db.json");
-    fs.writeFileSync(mockDbPath, JSON.stringify(data, null, 2), "utf-8");
-  }
 
   public static async getDbPool(): Promise<Pool | null> {
     if (this.dbPool) return this.dbPool;
@@ -182,11 +157,6 @@ export class VisualEngineServerCore {
 
   public static async validateLicenseOnline(apiKey: string, host: string): Promise<boolean> {
     if (!apiKey) return false;
-
-    // Local unit tests bypass
-    if (process.env.NODE_ENV === "test" && apiKey === "VE_TEST_KEY_2026") {
-      return true;
-    }
 
     const cacheKey = `${apiKey}:${host}`;
     const cached = this.licenseCache[cacheKey];
@@ -442,12 +412,16 @@ export class VisualEngineServerCore {
           return true;
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
-          console.warn("[VisualEngine API] Read DB failed, using fallback file:", errMsg);
+          console.error("[VisualEngine API] Read DB failed:", errMsg);
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: "Database query failed", details: errMsg }));
+          return true;
         }
+      } else {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ error: "Database pool not initialized" }));
+        return true;
       }
-      const mockDb = this.getLocalMockDb();
-      res.end(JSON.stringify({ ...mockDb, overrides }));
-      return true;
     }
 
     if (req.url === "/api/visualengine/save" && req.method === "POST") {
@@ -479,10 +453,13 @@ export class VisualEngineServerCore {
                 ]);
               } catch (err: unknown) {
                 const errMsg = err instanceof Error ? err.message : String(err);
-                console.warn("[VisualEngine API] Write DB failed:", errMsg);
+                res.end(JSON.stringify({ success: false, error: errMsg }));
+                return;
               }
+            } else {
+              res.end(JSON.stringify({ success: false, error: "Database connection failed" }));
+              return;
             }
-            this.saveLocalMockDb(db);
 
             const redisUrl = process.env.REDIS_URL;
             if (redisUrl && ioredis) {

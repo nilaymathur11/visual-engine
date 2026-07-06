@@ -45,13 +45,45 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     setMarqueeRect,
     showAiPopup,
     setShowAiPopup,
-    setAiPopupPosition
+    setAiPopupPosition,
+    canvasViewport
   } = useVisualEngine();
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [leftPanePercentage, setLeftPanePercentage] = useState(55);
   const [isResizing, setIsResizing] = useState(false);
+  const [scale, setScale] = useState(1);
+
+  const viewportDimensions = {
+    desktop: { width: 1440, height: 900 },
+    tablet: { width: 820, height: 1180 },
+    mobile: { width: 390, height: 844 }
+  };
+
+  useEffect(() => {
+    if (!canvasRef.current || canvasViewport === "responsive") {
+      setScale(1);
+      return;
+    }
+    
+    const updateScale = () => {
+      if (!canvasRef.current) return;
+      const { width: containerWidth, height: containerHeight } = canvasRef.current.getBoundingClientRect();
+      const targetDim = viewportDimensions[canvasViewport as keyof typeof viewportDimensions];
+      if (!targetDim) return;
+      
+      const padding = 60; // 30px padding on each side
+      const scaleX = (containerWidth - padding) / targetDim.width;
+      const scaleY = (containerHeight - padding) / targetDim.height;
+      setScale(Math.min(scaleX, scaleY, 1));
+    };
+
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(canvasRef.current);
+    return () => observer.disconnect();
+  }, [canvasViewport, leftPanePercentage]);
 
   const startResizing = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -574,6 +606,99 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     addLog
   ]);
 
+  // Hook for portal redirection to trap Radix, Sonner, and Toast dialogs inside the canvas stage
+  useEffect(() => {
+    if (mode !== "edit") return;
+
+    const originalAppend = document.body.appendChild;
+    const originalInsertBefore = document.body.insertBefore;
+
+    const redirectNode = (node: Node) => {
+      if (
+        node instanceof HTMLElement &&
+        (node.getAttribute("data-radix-portal") !== null ||
+          node.classList.contains("radix-portal") ||
+          node.id.includes("portal") ||
+          node.classList.contains("toaster") ||
+          node.classList.contains("sonner") ||
+          node.getAttribute("role") === "region" || // toast containers
+          node.style.position === "fixed")
+      ) {
+        const portalRoot = document.querySelector(".ve-portal-root");
+        if (portalRoot) {
+          return portalRoot;
+        }
+      }
+      return document.body;
+    };
+
+    document.body.appendChild = function <T extends Node>(node: T): T {
+      const target = redirectNode(node);
+      if (target !== document.body) {
+        return target.appendChild(node);
+      }
+      return originalAppend.call(document.body, node) as T;
+    };
+
+    document.body.insertBefore = function <T extends Node>(node: T, child: Node | null): T {
+      const target = redirectNode(node);
+      if (target !== document.body) {
+        return target.insertBefore(node, child) as T;
+      }
+      return originalInsertBefore.call(document.body, node, child) as T;
+    };
+
+    return () => {
+      document.body.appendChild = originalAppend;
+      document.body.insertBefore = originalInsertBefore;
+    };
+  }, [mode]);
+
+  // Hook for theme isolation (Class MutationObserver)
+  useEffect(() => {
+    if (mode !== "edit") return;
+
+    const html = document.documentElement;
+    
+    const forceStudioDark = () => {
+      if (!html.classList.contains("dark")) {
+        html.classList.add("dark");
+      }
+      if (html.classList.contains("light")) {
+        html.classList.remove("light");
+      }
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        if (mutation.attributeName === "class") {
+          const currentClasses = Array.from(html.classList);
+          const hasLight = currentClasses.includes("light");
+          const hasDark = currentClasses.includes("dark");
+
+          const stage = document.querySelector(".ve-stage-container");
+          if (stage) {
+            if (hasLight) {
+              stage.classList.add("light");
+              stage.classList.remove("dark");
+            } else if (hasDark) {
+              stage.classList.add("dark");
+              stage.classList.remove("light");
+            }
+          }
+          forceStudioDark();
+        }
+      });
+    });
+
+    observer.observe(html, { attributes: true, attributeFilter: ["class"] });
+    forceStudioDark();
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [mode]);
+
   const executeSelectionAiPrompt = () => {
     if (!aiPrompt.trim()) return;
     setIsAiLoading(true);
@@ -822,9 +947,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           <div
             style={{
               flex: 1,
-              backgroundColor: "#ffffff",
+              backgroundColor: "transparent",
               borderRadius: "8px",
-              color: "#0f172a",
               overflow: "hidden",
               display: "flex",
               flexDirection: "column"
@@ -841,11 +965,14 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               style={{
                 flex: 1,
                 padding: "30px",
-                background: "#ffffff",
+                background: "transparent",
                 overflow: "auto",
                 position: "relative",
                 cursor: mode === "edit" ? "crosshair" : "default",
-                userSelect: mode === "edit" ? "none" : "auto"
+                userSelect: mode === "edit" ? "none" : "auto",
+                display: "flex",
+                alignItems: canvasViewport !== "responsive" ? "center" : "flex-start",
+                justifyContent: canvasViewport !== "responsive" ? "center" : "flex-start"
               }}
             >
               <SelectionOverlay
@@ -860,7 +987,41 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
  
               <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
  
-              {children}
+              <div
+                className="ve-stage-container"
+                style={
+                  canvasViewport !== "responsive"
+                    ? {
+                        width: `${viewportDimensions[canvasViewport as keyof typeof viewportDimensions].width}px`,
+                        height: `${viewportDimensions[canvasViewport as keyof typeof viewportDimensions].height}px`,
+                        transform: `scale(${scale}) translate3d(0,0,0)`,
+                        transformOrigin: "center center",
+                        backgroundColor: "inherit",
+                        position: "relative",
+                        flexShrink: 0
+                      }
+                    : {
+                        width: "100%",
+                        height: "100%",
+                        position: "relative",
+                        transform: "translate3d(0,0,0)"
+                      }
+                }
+              >
+                {children}
+                <div
+                  className="ve-portal-root"
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    height: "100%",
+                    pointerEvents: "none",
+                    zIndex: 999999
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -894,7 +1055,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
  
         {/* Right Pane: Graph visualizer drawer */}
         {mode === "edit" && (
-          <div style={{ width: `${100 - leftPanePercentage}%`, flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div style={{ width: `${100 - leftPanePercentage}%`, height: "100%", flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <Sidebar />
           </div>
         )}

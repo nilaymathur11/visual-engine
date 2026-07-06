@@ -1,4 +1,5 @@
 import { ApplicationKnowledgeGraph, GraphNode, GraphEdge } from "./types";
+import { validateLicenseDirectly } from "@visualengine/database";
 
 export interface GraphCompilerContext {
   projectId: string;
@@ -28,13 +29,10 @@ export class KnowledgeGraphRegistry {
   }
 
   public async compileGraph(context: GraphCompilerContext): Promise<ApplicationKnowledgeGraph> {
-    const testKey = "VE_TEST_KEY_2026";
-    const isValidKey =
-      context.apiKey === testKey ||
-      (process.env.VE_API_KEY && context.apiKey === process.env.VE_API_KEY);
-    if (!isValidKey) {
+    const verification = await validateLicenseDirectly(context.apiKey || "", "localhost");
+    if (!verification.valid) {
       throw new Error(
-        "[VisualEngine Security Error] Invalid or missing API License Key. VisualEngine platform is inaccessible. Please renew your plan."
+        `[VisualEngine Security Error] Invalid or missing API License Key. VisualEngine platform is inaccessible. Reason: ${verification.reason || "Please renew your plan."}`
       );
     }
 

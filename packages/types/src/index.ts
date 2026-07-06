@@ -43,6 +43,8 @@ export interface LogEntry {
 }
 
 export interface VisualEngineContextType {
+  canvasViewport: "responsive" | "desktop" | "tablet" | "mobile";
+  setCanvasViewport: (viewport: "responsive" | "desktop" | "tablet" | "mobile") => void;
   mode: "preview" | "edit";
   setMode: (mode: "preview" | "edit") => void;
   secretKey: string | null;

@@ -9,6 +9,7 @@
     "lint": "eslint src/**/*.ts"
   },
   "dependencies": {
+    "@visualengine/database": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {

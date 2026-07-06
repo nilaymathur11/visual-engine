@@ -1,8 +1,17 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { NextJsRouteProvider } from "./provider";
 import { GraphCompilerContext } from "@visualengine/graph-core";
+
+vi.mock("@visualengine/database", () => ({
+  validateLicenseDirectly: vi.fn().mockImplementation(async (key: string) => {
+    if (key === "INVALID_KEY") {
+      return { valid: false, reason: "Invalid or missing API License Key" };
+    }
+    return { valid: true };
+  })
+}));
 
 describe("NextJsRouteProvider tests", () => {
   const tempDir = path.join(__dirname, "../temp-test-workspace");

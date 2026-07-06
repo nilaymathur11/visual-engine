@@ -53,7 +53,7 @@ export function HeaderToolbar() {
           color: "#64748b"
         }}
       >
-        http://localhost:3000/profile
+        {typeof window !== "undefined" ? window.location.href.split("?")[0] : "http://localhost:3000/profile"}
       </div>
     </div>
   );

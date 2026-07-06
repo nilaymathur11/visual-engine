@@ -91,28 +91,134 @@ Configure your environment keys, sandbox endpoints, and shard configurations in 
 
 ---
 
-## 5. Quickstart Integration
+## 5. Security & Licensing Architecture
 
-### Step 1: Add the VisualEngine Wrapper
-Add the main visual engine wrapper at the root of your application (`src/App.tsx`):
+VisualEngine leverages a secure, direct-to-database licensing validation flow. The client-facing libraries and backend middlewares run license verification natively without making slow, external API requests to our dashboard:
 
-```tsx
-import { VisualEngine } from "@visualengine/core";
+- **Client Configuration**: Clients only need to set one environment variable in their project `.env` file:
+  ```env
+  VISUALENGINE_SECRET_KEY=ve_pk_live_your_api_key_here
+  ```
+- **Prisma Direct Query**: The engine uses the `@visualengine/database` package to establish a direct connection to our secure PostgreSQL registry. It hashes the client's API key with SHA-256 at runtime, compares it with the database records, and validates that the current hostname domain is whitelisted.
+- **Zero Mock Bypass Hook**: The platform strictly enforces active database checks in both development and production. No mock keys, file fallbacks, or bypass tokens exist in the production builds.
 
-export default function App() {
-  return (
-    <VisualEngine>
-      <MainAppLayout />
-    </VisualEngine>
-  );
-}
+---
+
+## 6. Installation & Quickstart Integration
+
+You only need to install a single package in your target application:
+
+```bash
+npm install visual-engine
 ```
 
-### Step 2: Bootstrap the Runtime
-Add the bootstrapper gate before rendering your client app to set up communication channels:
+---
 
-```tsx
-import { bootstrapVisualEngine } from "@visualengine/sdk-runtime";
+### A. React Applications (Vite / CRA / Webpack)
 
-bootstrapVisualEngine();
+Depending on your build environment, register the compiler plugin:
+
+- **Vite (React, Vue, Svelte, Solid, etc.)**: You just add `visualEnginePlugin()` from `visual-engine/config`. The plugin handles file interception and AST rewriting automatically.
+- **Next.js**: You just wrap your config with `withVisualEngine()` from `visual-engine/config`.
+- **Webpack**: You can use a single webpack loader.
+
+#### If using Vite:
+Register it in your `vite.config.ts`:
+```typescript
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react"; // Or "@vitejs/plugin-react-swc"
+import { visualEnginePlugin } from "visual-engine/config";
+
+export default defineConfig({
+  plugins: [
+    visualEnginePlugin(),
+    react()
+  ]
+});
 ```
+
+#### If using Webpack / Create React App:
+Register the Webpack plugin directly inside your `webpack.config.js` loaders:
+```javascript
+const { visualEnginePlugin } = require("visual-engine");
+```
+
+2. **Wrap your Root Component**:
+   In your root app entry point (e.g. `src/main.tsx` or `src/App.tsx`):
+   ```tsx
+   import React from "react";
+   import { VisualEngine, bootstrapVisualEngine } from "visual-engine";
+
+   // Initialize runtime communication channel
+   bootstrapVisualEngine();
+
+   export default function App() {
+     return (
+       <VisualEngine>
+         <MainAppLayout />
+       </VisualEngine>
+     );
+   }
+   ```
+
+---
+
+### B. Next.js Applications (App Router & Pages Router)
+
+Next.js projects do not use Vite. Instead, VisualEngine's Babel transformer is automatically injected into Next.js's native Webpack compiler pipeline at build-time using the `withVisualEngine` configuration wrapper in `next.config.js`:
+
+1. **Register the Next.js AST Plugin**:
+   In your `next.config.js` or `next.config.mjs`, wrap your configuration:
+   ```javascript
+   import { withVisualEngine } from "visual-engine/config";
+
+   /** @type {import('next').NextConfig} */
+   const nextConfig = {
+     reactStrictMode: true,
+   };
+
+   export default withVisualEngine(nextConfig);
+   ```
+
+2. **Add the Layout Provider**:
+   In your root layout (`app/layout.tsx`):
+   ```tsx
+   import { VisualEngine, bootstrapVisualEngine } from "visual-engine";
+
+   bootstrapVisualEngine();
+
+   export default function RootLayout({ children }: { children: React.ReactNode }) {
+     return (
+       <html lang="en">
+         <body>
+           <VisualEngine>
+             {children}
+           </VisualEngine>
+         </body>
+       </html>
+     );
+   }
+   ```
+
+### C. Vue & Custom AST Frameworks
+
+To integrate VisualEngine in other environments (like Vue, Svelte, or SolidJS):
+
+1. **Install core packages**:
+   ```bash
+   npm install visual-engine
+   ```
+
+2. **AST Node Instrumentation**:
+   You must compile custom attributes into your DOM nodes during build time (via Vite/Rollup/PostCSS plugins). Every visual element must contain:
+   - `data-ve-id`: A unique descriptor formatted as `[relative_file_path]:[component_name]:[tag_name]:[start_line]:[start_column]`.
+   - `data-ve-db-table`: (Optional) Table name if bound to database sync.
+   - `data-ve-db-column`: (Optional) Column name.
+
+3. **Bootstrap on client load**:
+   ```javascript
+   import { bootstrapVisualEngine } from "visual-engine";
+   bootstrapVisualEngine();
+   ```
+
+
