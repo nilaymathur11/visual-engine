@@ -24,15 +24,15 @@
   },
   "peerDependencies": {
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/pg": "^8.20.0",
     "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
+    "@types/react-dom": "^19.3.0",
     "@visualengine/eslint-config": "workspace:*",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
+    "react-dom": "^19.3.1",
     "typescript": "^5.4.5"
   }
 }
