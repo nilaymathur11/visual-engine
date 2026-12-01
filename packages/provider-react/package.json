@@ -24,7 +24,7 @@
     "@visualengine/types": "workspace:*",
     "glob": "^10.4.1",
     "pg": "^8.12.0",
-    "ioredis": "^5.4.1",
+    "ioredis": "^6.1.0",
     "@types/pg": "^8.11.6",
     "vite": "^8.1.0"
   },

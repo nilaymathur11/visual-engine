@@ -13,7 +13,7 @@
     "@visualengine/sdk-runtime": "workspace:*",
     "@visualengine/shared": "workspace:*",
     "@visualengine/types": "workspace:*",
-    "ioredis": "^5.11.1",
+    "ioredis": "^6.1.0",
     "lucide-react": "^1.21.0",
     "pg": "^8.22.0",
     "@babel/core": "^7.24.6",
