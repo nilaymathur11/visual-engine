@@ -25,7 +25,7 @@ During our architectural design review, the following key engineering trade-offs
 - **ESLint Workspace Resolution**: In monorepos using strict non-flat installations, shared lint packages fail to locate plugins if resolved from caller directories.
   - _Resolution_: We use `@rushstack/eslint-patch/modern-module-resolution` to resolve plugins relative to the configuration file itself rather than the workspace root.
 - **Compiler Performance**: Reading file contents multiple times for Babel and SWC parsing degrades builder performance.
-  - _Resolution_: We implemented an in-memory compiler cache server ([parser.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react/src/parser.ts)) to scan files once and reuse AST trees across all analytical routines.
+  - _Resolution_: We implemented an in-memory compiler cache server ([parser.ts](packages/provider-react/src/parser.ts)) to scan files once and reuse AST trees across all analytical routines.
 
 ---
 
@@ -55,13 +55,13 @@ VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 
 ### A. Graph Core (`@visualengine/graph-core`)
 
-Located in [packages/graph-core](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/graph-core). Defines the global type schemas and coordinate system.
+Located in [packages/graph-core](packages/graph-core). Defines the global type schemas and coordinate system.
 
-- **`types.ts`** ([types.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/graph-core/src/types.ts)):
+- **`types.ts`** ([types.ts](packages/graph-core/src/types.ts)):
   - **Nodes (`NodeType`)**: Represents semantic entities including `Repository`, `Package`, `Route`, `Page`, `Layout`, `Component`, `JSXNode`, `DatabaseTable`, `TranslationKey`, and `Permission`.
   - **Edges (`RelationshipType`)**: Maps entity relations such as `CONTAINS_PACKAGE`, `DECLARES_ROUTE`, `RENDERS_PAGE`, `INSTANTIATES_COMPONENT`, `DECLARES_JSX`, and `DEPENDS_ON`.
   - **`ASTMetadataRef`**: Reference coordinates (`veId`, `sourceFile`, `lineStart`, `lineEnd`, `byteSpan`, `blobHash`) to map a node back to its exact code file position.
-- **`registry.ts`** ([registry.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/graph-core/src/registry.ts)):
+- **`registry.ts`** ([registry.ts](packages/graph-core/src/registry.ts)):
   - Manages registration of analyzer plugins.
   - Compiles contributions into a unified graph.
   - Asserts referential integrity (checks if edge `from` and `to` nodes actually exist).
@@ -71,61 +71,61 @@ Located in [packages/graph-core](file:///Users/nilaymathur/Desktop/Personal/unti
 
 ### B. React Knowledge Provider (`@visualengine/provider-react`)
 
-Located in [packages/provider-react](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react). Implements AST scanners and compile-time code instrumentations.
+Located in [packages/provider-react](packages/provider-react). Implements AST scanners and compile-time code instrumentations.
 
-- **`parser.ts`** ([parser.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react/src/parser.ts)):
+- **`parser.ts`** ([parser.ts](packages/provider-react/src/parser.ts)):
   - **`ASTCacheServer`**: Implements in-memory parsing caches for Babel, tracking file modification times (`mtime`) to avoid disk read overheads.
-- **`swc-parser.ts`** ([swc-parser.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react/src/swc-parser.ts)):
+- **`swc-parser.ts`** ([swc-parser.ts](packages/provider-react/src/swc-parser.ts)):
   - **`SWCParserAdapter`**: Ultra-fast TypeScript/JSX compiler parser using `@swc/core` for high-throughput scans.
-- **`provider.ts`** ([provider.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react/src/provider.ts)):
+- **`provider.ts`** ([provider.ts](packages/provider-react/src/provider.ts)):
   - **`visualEngineBabelPlugin`**: A compile-time visitor plugin that traverses JSX trees, identifies component blocks, and instruments DOM elements with unique identifiers (`data-ve-id` and `data-ve-file`) without injecting duplicate attributes.
   - **`ReactKnowledgeProvider`**: Analyzes imports, exports, and React function/variable component schemas, parsing component relationships (`DECLARES_JSX` and package dependency links).
-- **`provider.test.ts`** ([provider.test.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-react/src/provider.test.ts)):
+- **`provider.test.ts`** ([provider.test.ts](packages/provider-react/src/provider.test.ts)):
   - Contains unit tests validating compiler outputs, AST transformations, Babel tags injection, SWC cache parsing, and licensing errors.
 
 ---
 
 ### C. Next.js Routing Provider (`@visualengine/provider-nextjs`)
 
-Located in [packages/provider-nextjs](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-nextjs). Handles directory crawling.
+Located in [packages/provider-nextjs](packages/provider-nextjs). Handles directory crawling.
 
-- **`provider.ts`** ([provider.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-nextjs/src/provider.ts)):
+- **`provider.ts`** ([provider.ts](packages/provider-nextjs/src/provider.ts)):
   - **App Router Scanning**: Scans for `app/**/page.tsx` and `app/**/layout.tsx` structures. Strips group structures like `(marketing)` and outputs route schemas, linking `Route` -[`RENDERS_PAGE`]-> `Page` and `Page` -[`DEPENDS_ON`]-> `Layout`.
   - **Pages Router Scanning**: Scans `pages/**/*.tsx` templates, excluding utility hooks (`_app`, `_document`) and `pages/api/**` blocks, resolving routes like `pages/blog/[id].tsx` to `/blog/[id]`.
-- **`provider.test.ts`** ([provider.test.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/provider-nextjs/src/provider.test.ts)):
+- **`provider.test.ts`** ([provider.test.ts](packages/provider-nextjs/src/provider.test.ts)):
   - Tests folder structure parsing, dynamic parameter route deduction, layout hierarchies, and path patterns.
 
 ---
 
 ### D. Core Shared Utilities (`@visualengine/shared`)
 
-Located in [packages/shared](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/shared). Includes telemetry utilities, ontology types, validation logic, and structural guardrails.
+Located in [packages/shared](packages/shared). Includes telemetry utilities, ontology types, validation logic, and structural guardrails.
 
-- **`logger.ts`** ([logger.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/shared/src/logger.ts)):
+- **`logger.ts`** ([logger.ts](packages/shared/src/logger.ts)):
   - JSON-based serverless-compatible logging engine containing namespaces and log-level triggers (`DEBUG`, `INFO`, `WARN`, `ERROR`) matching runtime environment configurations (`VE_LOG_LEVEL`).
 
 ---
 
 ### E. SDK Runtime (`@visualengine/sdk-runtime`)
 
-Located in [packages/sdk-runtime](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/sdk-runtime). A lightweight, plug-and-play package enabling runtime sandbox interventions, origin handshakes, and transaction history tracking.
+Located in [packages/sdk-runtime](packages/sdk-runtime). A lightweight, plug-and-play package enabling runtime sandbox interventions, origin handshakes, and transaction history tracking.
 
-- **`channel.ts`** ([channel.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/sdk-runtime/src/channel.ts)):
+- **`channel.ts`** ([channel.ts](packages/sdk-runtime/src/channel.ts)):
   - Implements the postMessage `SecureChannel` handshake and origin matching (`localhost` / `visualengine`).
   - Blocks window interaction with a glassmorphic `#ve-expired-overlay` when the licensing check fails or if the API key is not `VE_TEST_KEY_2026`.
-- **`history.ts`** ([history.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/sdk-runtime/src/history.ts)):
+- **`history.ts`** ([history.ts](packages/sdk-runtime/src/history.ts)):
   - Implements the `CommandHistoryManager` containing double queues for Undo/Redo tracking.
   - Applies RFC 6902 JSON Patch operations (`add`, `remove`, `replace`) immutably to client-side state buffers.
-- **`sandbox.tsx`** ([sandbox.tsx](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/sdk-runtime/src/sandbox.tsx)):
+- **`sandbox.tsx`** ([sandbox.tsx](packages/sdk-runtime/src/sandbox.tsx)):
   - Provides the `<VESandboxBoundary>` context provider to safely intercept renders and override visual DB/offset properties.
-- **`engine.ts`** ([engine.ts](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/packages/sdk-runtime/src/engine.ts)):
+- **`engine.ts`** ([engine.ts](packages/sdk-runtime/src/engine.ts)):
   - Houses edit-mode UI controllers, absolute indicators, and active frame listeners.
 
 ---
 
 ### F. MVP Demo Studio (`apps/mvp-demo`)
 
-Located in [apps/mvp-demo](file:///Users/nilaymathur/Desktop/Personal/untitled%20folder/apps/mvp-demo). An interactive playground demonstrating runtime graph integration, guardrail validations, and advanced visual editing features:
+Located in [apps/mvp-demo](apps/mvp-demo). An interactive playground demonstrating runtime graph integration, guardrail validations, and advanced visual editing features:
 
 - **Preview vs. Visual Edit Mode Switch**: A segmented control in the header lets developers toggle standard webpage behavior vs. interactive visual edit tools.
 - **Drag Rectangular Selection Marquee**: Mouse dragging draws a cyan dashed marquee over the canvas. On mouse release, intersection math (calculated via `getBoundingClientRect`) identifies all overlapping AKG elements.
@@ -390,3 +390,19 @@ export default function App() {
 }
 ```
 
+
+---
+
+## 9. Contributing & Community
+
+Contributions are welcome! Please review the following before getting started:
+
+- [Contributing Guide](CONTRIBUTING.md) — Development setup, monorepo commands, and PR process
+- [Code of Conduct](CODE_OF_CONDUCT.md) — Community standards and expectations
+- [Security Policy](SECURITY.md) — How to report security vulnerabilities privately
+
+---
+
+## 10. License
+
+This project is licensed under the [MIT License](LICENSE).

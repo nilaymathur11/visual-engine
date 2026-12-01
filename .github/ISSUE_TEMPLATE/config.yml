@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Ideas (GitHub Discussions)
+    url: https://github.com/nilaymathur11/visual-engine/discussions
+    about: Ask questions, share ideas, or discuss architecture before opening an issue.
+  - name: Report a Security Vulnerability
+    url: https://github.com/nilaymathur11/visual-engine/security/advisories/new
+    about: Please report security vulnerabilities privately rather than opening a public issue.
