@@ -1,8 +1,76 @@
-# VisualEngine: The Application Knowledge Graph Platform
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/logo.svg" />
+    <img alt="VisualEngine" src=".github/assets/logo.svg" height="44" />
+  </picture>
+</p>
 
-VisualEngine is an enterprise-grade platform designed to compile web applications into an active, queryable, real-time **Application Knowledge Graph (AKG)**. Instead of treating codebases as static text, VisualEngine treats them as relational databases. Every component, routing path, layout, import tree, design token, permission model, and environment variable is modeled as a node or edge in a semantic knowledge graph.
+# VisualEngine
 
-This graph serves as the central orchestrator for the entire platform. Visual page editors, AI software engineering agents, localization sync engines, and security linters all consume and mutate the same central graph, ensuring perfect architectural alignment and preventing duplicate static code analysis.
+**Click a word on your live React page. Type a new one. Save it.**
+VisualEngine writes that change into your real code file or your database row — in the exact place the content lives.
+
+No page builder. No CMS migration. No second copy of your site.
+Your app keeps its own code, its own git history and its own deploy.
+
+```
+Today:      find file → find line → change word → save → build → deploy → wait
+VisualEngine: click word → type → save → publish (branch + PR)
+```
+
+## Why teams install this
+
+| Your problem | What VisualEngine does |
+|---|---|
+| "Marketing needs one word changed. It waits two days." | Click the word on the live page and type. The change goes to the code file as a normal edit, or to the database row if the text lives there. |
+| "A page builder means we rebuild our site inside it." | You install a package and add one wrapper. Your JSX stays plain JSX. No new database for your content, no site import. |
+| "A CMS stores a copy, and then the copy drifts." | There is no copy. The code stays the source of truth. A code change becomes a git branch and a pull request you can review. |
+| "AI agents burn money searching the repo, and sometimes edit the wrong file." | The app is compiled into a graph, so the editor sends an AI only the selected elements and their context. Less input, fewer wrong files. |
+| "We cannot let a tool write code on the server." | Text is written as a plain string, never as code. Paths, table names, values and origins are checked. Writes are capped and rate limited. Publish never touches your main branch. |
+| "Shipping an editor must not slow the site." | In production nothing is shown and no editor code runs, unless edit mode is on. Without it, the page renders exactly as before. |
+
+**Who it is for:** React and Next.js teams that want to edit text and layout on the real page, without adding a CMS.
+
+**Who it is not for:** sites that are not React, teams that want a full drag-and-drop site builder, or teams that want non-developers to own the whole app.
+
+## Install in three steps
+
+```bash
+npm install visual-engine   # or: pnpm add visual-engine
+```
+
+```tsx
+// 1. Tag your JSX at build time (vite.config.ts)
+import { vitePlugin } from "visual-engine/config";
+export default { plugins: [vitePlugin()] };
+
+// 2. Start the runtime once (main.tsx)
+import { bootstrapVisualEngine } from "visual-engine";
+bootstrapVisualEngine();
+
+// 3. Wrap your app root
+import { VisualEngine } from "visual-engine";
+export default function App() {
+  return (
+    <VisualEngine db={db} setDb={setDb} offsets={offsets} setOffsets={setOffsets}>
+      <Dashboard />
+    </VisualEngine>
+  );
+}
+```
+
+Then open `?ve_edit=true` with your key.
+Part 5 shows the full setup, and [README-SIMPLE.md](README-SIMPLE.md) explains every step with no prior knowledge.
+
+## How it works: the Application Knowledge Graph (AKG)
+
+The editor must know what is on the page. So the build compiles your app into a graph.
+Every component, route, layout, import, design token, permission and environment variable becomes a node or an edge in one semantic graph.
+
+That graph is the shared brain for the whole platform. Visual editors, AI agents, translation sync and security linters all read and write the same graph. Each one gets exact context instead of doing its own scan of your files.
+
+The rest of this file describes that graph, the packages and their internals.
 
 ---
 
@@ -33,6 +101,8 @@ During our architectural design review, the following key engineering trade-offs
 
 VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 
+**Only `packages/visual-engine` is published.** Its build copies the other 9 packages into itself, so one `pnpm add visual-engine` gives a user the whole engine. The other packages carry `"private": true` and never reach npm.
+
 ```
 /
 ├── apps/
@@ -52,6 +122,8 @@ VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 ---
 
 ## 4. In-depth Package Breakdown
+
+The names in brackets are internal package names. Each one is `private`, and the build of `visual-engine` copies it inside. A user of the published package never installs or imports these names.
 
 ### A. Graph Core (`@visualengine/graph-core`)
 
@@ -140,12 +212,33 @@ Located in [apps/mvp-demo](apps/mvp-demo). An interactive playground demonstrati
 
 ### Installation
 
-Add the Core and SDK Runtime packages as dependencies to your host website workspace `package.json`:
+You install **one** package from npm. The build copies every internal package into it, so you do not install `@visualengine/*` names.
 
-```json
-"@visualengine/core": "workspace:*",
-"@visualengine/sdk-runtime": "workspace:*"
+**Step 1 — install the package** in your app folder (the folder with your `package.json`):
+
+```bash
+npm install visual-engine
+# or
+pnpm add visual-engine
+# or
+yarn add visual-engine
+# or
+bun add visual-engine
 ```
+
+Inside this repo the packages still link with `workspace:*`. Only `visual-engine` is published.
+
+What the one package gives you:
+
+| Import | Use |
+|---|---|
+| `visual-engine` | `VisualEngine` wrapper, `bootstrapVisualEngine`, the studio and the small server |
+| `visual-engine/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
+| `visual-engine/styles.css` | The studio stylesheet |
+
+`vite`, `next` and `@prisma/client` are optional peer dependencies. Install the one your app already uses.
+
+**Step 2 — add the plugin, the runtime and the styles.** The three steps below show where each one goes.
 
 ### Setup Guide
 
@@ -153,7 +246,7 @@ Add the Core and SDK Runtime packages as dependencies to your host website works
    In your root app entry point (e.g. `main.tsx` or `index.ts`), import and execute the bootstrap loader:
 
    ```typescript
-   import { bootstrapVisualEngine } from "@visualengine/sdk-runtime";
+   import { bootstrapVisualEngine } from "visual-engine";
 
    // Initiates SDK and checks url query params/parent frames
    bootstrapVisualEngine();
@@ -163,7 +256,7 @@ Add the Core and SDK Runtime packages as dependencies to your host website works
    Wrap your dynamic client app layouts using the unified `<VisualEngine>` wrapper inside your root component. This automatically initializes the state provider, sandbox boundary, and overlay interaction canvas:
 
    ```tsx
-   import { VisualEngine } from "@visualengine/core";
+   import { VisualEngine } from "visual-engine";
 
    export default function App() {
      return (
@@ -198,17 +291,99 @@ Add the Core and SDK Runtime packages as dependencies to your host website works
 - **Immutability & History Operations**:
   Canvas edits emit standard RFC 6902 JSON Patches (`op: "replace"`, `path: "/db/settings/bannerText"`). The boundary captures and applies patches immutably, pushing actions to the `CommandHistoryManager`. Users can call `sandbox.undo()` or `sandbox.redo()` to step through history buffers seamlessly.
 
+### Turn on the AI (bring your own key)
+
+This is an open-source project, so there is no shared AI key. **You add your own key.**
+Until you do, the AI prompt in the studio answers `AI is not configured` and changes nothing.
+
+**Where the key goes.**
+
+Put it in the `.env` file in the root of your app — the same folder as your `package.json`.
+In this repo that file is `apps/mvp-demo/.env`.
+The dev server reads that file only, and only when it starts. Restart after you change it.
+
+```bash
+# 1. Copy the template once (in this repo).
+cp .env.example apps/mvp-demo/.env
+
+# 2. Add your key.
+VISUALENGINE_AI_API_KEY=your_key_here
+
+# 3. Optional. "openai" (default), "gemini" or "anthropic".
+VISUALENGINE_AI_PROVIDER=openai
+
+# 4. Optional. Another address with the same API shape (proxy, local model).
+VISUALENGINE_AI_BASE_URL=
+
+# 5. Optional. Pick the model. The default is listed below.
+VISUALENGINE_AI_MODEL=
+```
+
+**Which AI models we support.**
+
+Two API shapes are supported: OpenAI `chat/completions` and Anthropic `messages`.
+Any model from a provider that uses one of these shapes works. These are the names we test the docs against:
+
+| Provider | `VISUALENGINE_AI_PROVIDER` | `VISUALENGINE_AI_BASE_URL` | Model names you can put in `VISUALENGINE_AI_MODEL` | Default |
+|---|---|---|---|---|
+| OpenAI | `openai` | leave empty | `gpt-4.1-mini`, `gpt-4.1`, `gpt-6.2-sol`, `gpt-6.3-astra` | `gpt-4.1-mini` |
+| Google Gemini | `gemini` | leave empty | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` |
+| Anthropic (Claude) | `anthropic` | leave empty | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-haiku-5-5` |
+| BytePlus ModelArk | `openai` | the ModelArk endpoint | the endpoint id from your ModelArk console | none |
+| OpenRouter | `openai` | `https://openrouter.ai/api/v1` | any model id from OpenRouter, e.g. `openai/gpt-4.1-mini` | none |
+| Ollama (on your machine) | `openai` | `http://127.0.0.1:11434/v1` | a model you pulled, e.g. `llama3.1`, `qwen2.5-coder` | none |
+| LM Studio (on your machine) | `openai` | `http://127.0.0.1:1234/v1` | the model you loaded | none |
+
+A cheap, fast model is enough: the answer is a short JSON list of edits, not a long text.
+If a model name is wrong, or a model is retired, the provider returns an error and the studio shows it in the log. Nothing is written.
+
+**How a prompt runs.**
+
+1. You drag a box over the page and type your words in the popup.
+2. The studio sends your words and the selected elements to `POST /api/visualengine/ai`.
+3. The server adds its own instructions, calls the model, and reads the JSON answer.
+4. The server keeps only safe edits, and only for the elements you selected.
+5. The studio applies each edit: a database value goes to the database, a code value goes to the `.tsx` file.
+
+**Why the key is safe.**
+
+- The key lives in the server env file. The browser never receives it.
+- The request needs a session token, like every other write route.
+- The prompt is capped at 2 000 characters, and at most 20 elements are sent.
+- A veId the model invents is dropped.
+- Text is cleaned like any other edit, so `{...}` stays text and never becomes code.
+- Style keys and class names are checked before they touch the file.
+
+The AI path works with any OpenAI-compatible endpoint (OpenAI, Google Gemini, BytePlus ModelArk, OpenRouter, Ollama, LM Studio) and with Anthropic. No SDK is needed.
+
 ---
 
 ## 6. Development Operations
 
 ### Workspace Setup
 
-Install node dependencies across the workspace:
+Install node dependencies across the workspace (this repository uses pnpm workspaces; `npm install` does not link the packages):
 
 ```bash
 pnpm install
 ```
+
+Create your environment file from the template and keep the local keys:
+
+```bash
+cp .env.example .env
+```
+
+### Database Setup (optional for the demo)
+
+The studio runs without a database and keeps saved values in memory. For real database writes, start Postgres and Redis, then push the schema and seed a local license key:
+
+```bash
+docker compose up -d postgres redis
+pnpm db:setup
+```
+
+The seed prints the development license key (`ve_pk_live_local_development_key` by default). Put it in `VISUALENGINE_SECRET_KEY` and open the studio with `?ve_edit=true&ve_secret=<key>`.
 
 ### Build Workspace Packages
 
@@ -217,6 +392,8 @@ Compile package sources:
 ```bash
 pnpm build
 ```
+
+`pnpm dev` builds the workspace packages first, so the demo can always resolve `@visualengine/core`.
 
 ### Run Code Linter
 
@@ -248,6 +425,12 @@ Launch the interactive visual MVP Studio demo app locally:
 
 ```bash
 pnpm --filter @visualengine/mvp-demo dev
+```
+
+Then open edit mode (the demo key works on localhost):
+
+```
+http://localhost:5173/?ve_edit=true&ve_secret=VE_TEST_KEY_2026
 ```
 
 ---
@@ -372,7 +555,7 @@ For smaller projects (like our `mvp-demo` app), this feature works **out of the 
 ### How to Pass Config in React Code
 Simply pass the configurations schema object as a prop to the visual editor context wrapper:
 ```tsx
-import { VisualEngine } from "@visualengine/core";
+import { VisualEngine } from "visual-engine";
 import visualConfig from "./visualengine.config.json";
 
 export default function App() {
@@ -392,6 +575,58 @@ export default function App() {
 
 
 ---
+
+## 8a. Large-Scale Operations
+
+This section lists the server behaviour that makes a large install safe.
+
+### Tenancy
+
+Every workspace belongs to a tenant. The tenant comes from `VISUALENGINE_TENANT_ID`, or from `tenantId` in `visualengine.config.json`. Every override row carries `tenant_id`, and every query filters on it. Set the bound row ids per tenant with `VISUALENGINE_SETTINGS_RECORD_ID` and `VISUALENGINE_USER_RECORD_ID`.
+
+### Session tokens
+
+`POST /api/visualengine/auth` checks the license key once and returns a short-lived signed token (`sessionToken`). The client sends it in the `x-ve-token` header, or as `Authorization: Bearer <token>`. Every endpoint accepts the token or the raw key. Tokens last `VISUALENGINE_TOKEN_TTL_SECONDS` (default 900). Sign them with `VISUALENGINE_TOKEN_SECRET`.
+
+### Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/visualengine/health` | Liveness. No auth. |
+| GET | `/api/visualengine/ready` | Readiness. Checks the database. No auth. |
+| GET | `/api/visualengine/metrics` | Counters and memory for this process. |
+| POST | `/api/visualengine/auth` | License check, returns a session token. |
+| GET | `/api/visualengine/config` | Workspace config. |
+| GET | `/api/visualengine/db` | Bound rows and live overrides. |
+| POST | `/api/visualengine/mutate-code` | One visual edit. Local worktree or draft row. |
+| POST | `/api/visualengine/save` | Batched write in one transaction. |
+| POST | `/api/visualengine/publish` | Branch, commit and pull request. |
+| POST | `/api/visualengine/ai` | One AI prompt over the selected elements. Needs `VISUALENGINE_AI_API_KEY`. |
+
+### Publish flow
+
+Publish never writes to the base branch:
+
+1. Group drafts by file.
+2. Reject a file whose hash changed after the draft was made (optimistic lock).
+3. Commit each file to a new branch (`visualengine/publish-<timestamp>`).
+4. Open a pull request into the base branch when `createPullRequest` is true.
+5. Promote the drafts to live only when every file succeeds.
+
+GitHub calls retry on 429 and 5xx with exponential backoff.
+
+### Write path
+
+`/save` builds one list of statements and sends them in one transaction. It accepts `db` (the demo shape) and `mutations` (`[{ table, column, recordId, value }]`). Table and column names are checked with a strict pattern. Send `idempotencyKey` and a retry returns the first result instead of writing twice.
+
+### Limits
+
+- 120 write requests per minute for each tenant and IP address. Extra requests get HTTP 429.
+- Requests from another site get HTTP 403.
+- Paths are resolved with `path.relative`, so `/app-evil` cannot pass as `/app`.
+- Text becomes a JSX string literal, so a value like `{process.exit(1)}` can never run.
+- Style keys and class names are checked against allow patterns.
+- A text edit reprints the file with the Babel generator, so spacing can change. Review the pull request diff before you merge.
 
 ## 9. Contributing & Community
 

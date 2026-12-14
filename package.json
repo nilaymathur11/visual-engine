@@ -9,7 +9,11 @@
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "prepare": "husky",
-    "dev": "turbo run dev"
+    "dev": "turbo run dev",
+    "db:push": "pnpm --filter @visualengine/schema db:push",
+    "db:seed": "pnpm --filter @visualengine/schema db:seed",
+    "db:setup": "pnpm db:push && pnpm db:seed",
+    "check:infra": "node packages/core/scripts/check-infra.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.5",

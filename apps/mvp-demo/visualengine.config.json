@@ -1,12 +1,13 @@
 {
   "scale": "small",
+  "tenantId": "demo-tenant",
   "shards": {
     "default": {
       "connectionStringEnvVar": "DATABASE_URL"
     }
   },
   "cache": {
-    "enabled": false,
+    "enabled": true,
     "provider": "redis",
     "redisUrlEnvVar": "REDIS_URL"
   },
@@ -15,5 +16,17 @@
     "provider": "cloudflare",
     "zoneIdEnvVar": "CLOUDFLARE_ZONE_ID",
     "apiKeyEnvVar": "CLOUDFLARE_API_KEY"
+  },
+  "git": {
+    "provider": "github",
+    "repoUrlEnvVar": "GITHUB_REPO_URL",
+    "branch": "main",
+    "tokenEnvVar": "GITHUB_TOKEN",
+    "publishBranchPrefix": "visualengine/publish",
+    "createPullRequest": true,
+    "pullRequestTitle": "VisualEngine: visual edits"
+  },
+  "licensing": {
+    "tokenTtlSeconds": 900
   }
 }

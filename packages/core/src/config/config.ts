@@ -5,6 +5,8 @@ export interface ShardConfig {
 
 export interface VisualEngineConfig {
   scale: "small" | "medium" | "large";
+  /** Tenant that owns this workspace. Large installs run one workspace per tenant. */
+  tenantId?: string;
   shards?: Record<string, ShardConfig>;
   cache?: {
     enabled: boolean;
@@ -23,6 +25,21 @@ export interface VisualEngineConfig {
     repoUrlEnvVar?: string;
     branch?: string;
     tokenEnvVar?: string;
+    /** Branch prefix used by each publish. */
+    publishBranchPrefix?: string;
+    /** Open a pull request after the commit. */
+    createPullRequest?: boolean;
+    /** Title used for the pull request. */
+    pullRequestTitle?: string;
+  };
+  licensing?: {
+    /** Life time of a signed session token, in seconds. */
+    tokenTtlSeconds?: number;
+  };
+  /** Record ids of the bound rows. Override them per tenant. */
+  records?: {
+    settingsId?: string;
+    userId?: string;
   };
 }
 
@@ -44,6 +61,7 @@ export function loadConfig(customConfig?: VisualEngineConfig): VisualEngineConfi
   // Fallback to safe defaults (small scale development mode)
   loadedConfig = {
     scale: "small",
+    tenantId: "default",
     secretKeyEnvVar: "VISUALENGINE_SECRET_KEY",
     shards: {
       default: {
@@ -57,6 +75,13 @@ export function loadConfig(customConfig?: VisualEngineConfig): VisualEngineConfi
     cdn: {
       enabled: false,
       provider: "cloudflare"
+    },
+    licensing: {
+      tokenTtlSeconds: 900
+    },
+    records: {
+      settingsId: "rec_settings_01",
+      userId: "rec_user_98213"
     }
   };
 
@@ -72,4 +97,41 @@ export function getSecret(envVarName: string): string | undefined {
     return process.env[envVarName];
   }
   return undefined;
+}
+
+/**
+ * Tenant that owns the current process. Every row and query carries it.
+ */
+export function getTenantId(): string {
+  return getSecret("VISUALENGINE_TENANT_ID") || loadConfig().tenantId || "default";
+}
+
+/**
+ * Record ids of the bound rows. Env wins, then the config file, then the demo ids.
+ */
+export function getRecordIds(): { settingsId: string; userId: string } {
+  const config = loadConfig();
+  return {
+    settingsId:
+      getSecret("VISUALENGINE_SETTINGS_RECORD_ID") || config.records?.settingsId || "rec_settings_01",
+    userId: getSecret("VISUALENGINE_USER_RECORD_ID") || config.records?.userId || "rec_user_98213"
+  };
+}
+
+/**
+ * Secret used to sign session tokens.
+ */
+export function getTokenSecret(): string | undefined {
+  return (
+    getSecret("VISUALENGINE_TOKEN_SECRET") ||
+    getSecret("VISUALENGINE_SECRET_KEY") ||
+    undefined
+  );
+}
+
+export function getTokenTtlSeconds(): number {
+  const raw = getSecret("VISUALENGINE_TOKEN_TTL_SECONDS");
+  const parsed = raw ? Number(raw) : NaN;
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  return loadConfig().licensing?.tokenTtlSeconds || 900;
 }

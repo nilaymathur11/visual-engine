@@ -4,8 +4,7 @@ import { vitePlugin } from "@visualengine/provider-react";
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [
-    vitePlugin(),
-    react()
-  ]
+  // Lets the publish test in README-SIMPLE.md part 10.5 send a non-local Host header.
+  server: { allowedHosts: ["app.example.com"] },
+  plugins: [vitePlugin(), react()]
 });

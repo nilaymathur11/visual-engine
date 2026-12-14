@@ -1,29 +1,96 @@
 {
   "name": "visual-engine",
   "version": "1.0.0",
-  "main": "./dist/index.js",
+  "description": "Click on a live React page, edit it, and save the change to your code or your database.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nilaymathur11/visual-engine.git",
+    "directory": "packages/visual-engine"
+  },
+  "homepage": "https://github.com/nilaymathur11/visual-engine#readme",
+  "keywords": [
+    "visual-editor",
+    "react",
+    "nextjs",
+    "vite",
+    "jsx",
+    "ast",
+    "inline-editing",
+    "cms"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
     },
     "./config": {
-      "types": "./config.d.ts",
-      "default": "./config.js"
-    }
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js",
+      "require": "./dist/config.cjs"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
   },
-  "private": true,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
-    "build": "tsc"
+    "build": "tsup && node scripts/copy-styles.mjs",
+    "prepublishOnly": "pnpm build"
   },
   "dependencies": {
-    "@visualengine/core": "workspace:*",
-    "@visualengine/provider-react": "workspace:*",
-    "@visualengine/provider-nextjs": "workspace:*",
-    "@visualengine/sdk-runtime": "workspace:*"
+    "@babel/core": "^7.24.6",
+    "@babel/generator": "^7.24.6",
+    "@babel/parser": "^7.24.6",
+    "@babel/preset-react": "^7.24.6",
+    "@babel/preset-typescript": "^7.24.6",
+    "@babel/traverse": "^7.24.6",
+    "@babel/types": "^7.24.6",
+    "@swc/core": "^1.7.0",
+    "glob": "^10.4.1",
+    "ioredis": "^5.11.1",
+    "lucide-react": "^1.21.0",
+    "pg": "^8.22.0",
+    "zod": "^3.23.8"
+  },
+  "peerDependencies": {
+    "@prisma/client": ">=5.0.0",
+    "next": ">=14.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "vite": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@prisma/client": {
+      "optional": true
+    },
+    "next": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@visualengine/core": "workspace:*",
+    "@visualengine/provider-nextjs": "workspace:*",
+    "@visualengine/provider-react": "workspace:*",
+    "@visualengine/sdk-runtime": "workspace:*",
+    "tsup": "^8.5.0",
     "typescript": "^5.4.5"
   }
 }

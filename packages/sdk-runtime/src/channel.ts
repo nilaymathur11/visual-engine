@@ -1,3 +1,25 @@
+/**
+ * True only for an exact allowed origin, a localhost origin, or a
+ * visualengine.com subdomain. A substring check lets "evil-localhost.com" in,
+ * so we compare the parsed host name instead.
+ */
+export function isAllowedOrigin(origin: string, allowed: string[]): boolean {
+  if (!origin) return false;
+  if (allowed.includes(origin)) return true;
+
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+  return host === "visualengine.com" || host.endsWith(".visualengine.com");
+}
+
 export class SecureChannel {
   private allowedOrigins: string[];
   private onHandshakeSuccess?: () => void;
@@ -35,10 +57,7 @@ export class SecureChannel {
 
   private handleMessage = (event: MessageEvent) => {
     // Assert origin verification
-    const isAllowed =
-      this.allowedOrigins.includes(event.origin) ||
-      event.origin.includes("localhost") ||
-      event.origin.includes("visualengine");
+    const isAllowed = isAllowedOrigin(event.origin, this.allowedOrigins);
 
     if (!isAllowed) {
       console.warn("[SecureChannel] Rejected message from unverified origin:", event.origin);
@@ -58,7 +77,9 @@ export class SecureChannel {
     let isValid = false;
 
     try {
-      const licenseServer = (window as any)._ve_license_server || "https://visual-engine-licensing.vercel.app/api/validate";
+      const licenseServer =
+        (window as any)._ve_license_server ||
+        "https://visual-engine-licensing.vercel.app/api/validate";
       const response = await fetch(licenseServer, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,7 +104,8 @@ export class SecureChannel {
         this.onHandshakeSuccess();
       }
     } else {
-      console.error("[SecureChannel] License key expired or invalid:", apiKey);
+      // Only a short prefix goes to the console. A full key in a log is a leaked key.
+      console.error("[SecureChannel] License key expired or invalid:", `${apiKey.slice(0, 8)}...`);
 
       if (sourceWindow && origin) {
         sourceWindow.postMessage({ type: "VE_HANDSHAKE_RESPONSE", status: "EXPIRED" }, origin);

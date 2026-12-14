@@ -103,7 +103,7 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
               overflowX: "auto",
               marginBottom: "20px"
             }}>
-              {`pnpm add @visualengine/core @visualengine/sdk-runtime`}
+              {`pnpm add visual-engine`}
             </pre>
 
             <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
@@ -125,7 +125,7 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
             }}>
 {`import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { visualEnginePlugin } from "@visualengine/provider-react";
+import { visualEnginePlugin } from "visual-engine/config";
 
 export default defineConfig({
   plugins: [
@@ -150,11 +150,11 @@ export default defineConfig({
               marginBottom: "20px"
             }}>
 {`// src/main.tsx
-import { bootstrapVisualEngine } from "@visualengine/sdk-runtime";
+import { bootstrapVisualEngine } from "visual-engine";
 bootstrapVisualEngine(); // Initialized before react renders
 
 // src/App.tsx
-import { VisualEngine } from "@visualengine/core";
+import { VisualEngine } from "visual-engine";
 
 export default function App() {
   return (

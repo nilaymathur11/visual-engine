@@ -47,6 +47,7 @@ export interface VisualEngineContextType {
   setCanvasViewport: (viewport: "responsive" | "desktop" | "tablet" | "mobile") => void;
   mode: "preview" | "edit";
   setMode: (mode: "preview" | "edit") => void;
+  isAuthorized: boolean;
   secretKey: string | null;
   setSecretKey: (key: string | null) => void;
   selectedRole: string;
@@ -110,4 +111,32 @@ export interface VisualEngineContextType {
     mutations: { text?: string; className?: string; style?: Record<string, unknown> }
   ) => Promise<boolean>;
   publishChanges: () => void;
+  /**
+   * Sends the selected elements and the user's words to the AI route on the
+   * server. The AI key stays on the server and never reaches this code.
+   */
+  runAiPrompt: (
+    prompt: string,
+    targets: {
+      veId: string;
+      filePath?: string;
+      tagName?: string;
+      text?: string;
+      dbTable?: string;
+      dbColumn?: string;
+    }[]
+  ) => Promise<{
+    success: boolean;
+    message?: string;
+    edits?: {
+      veId: string;
+      text?: string;
+      className?: string;
+      style?: Record<string, string | number>;
+      dbTable?: string;
+      dbColumn?: string;
+      dbValue?: string | number | boolean | null;
+    }[];
+    error?: string;
+  }>;
 }

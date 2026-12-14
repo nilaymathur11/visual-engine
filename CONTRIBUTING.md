@@ -44,6 +44,11 @@ This repository is a **Turborepo** monorepo using **pnpm workspaces**:
 | `pnpm format` | Format code with Prettier |
 | `pnpm --filter @visualengine/mvp-demo dev` | Start the MVP Demo Studio locally |
 | `pnpm --filter @visualengine/dashboard dev` | Start the Dashboard app locally |
+| `pnpm --filter visual-engine build` | Build the one published package (bundles the 9 private ones) |
+
+### What gets published
+
+Only `packages/visual-engine` goes to npm. The other 9 packages carry `"private": true`, and the `visual-engine` build copies them inside itself. Do not remove that flag, and do not add `@visualengine/*` to the dependencies of the published package: the user must install one name only.
 
 ### Pre-Commit Hooks
 

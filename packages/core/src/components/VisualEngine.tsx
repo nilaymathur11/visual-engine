@@ -5,6 +5,11 @@ import { VisualEngineCanvas } from "./VisualEngineCanvas";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import { VisualEngineConfig } from "../config/config";
 
+const DEFAULT_DB = {
+  settings: { bannerText: "Welcome to visualengine-demo" },
+  user: { username: "nilay_mathur", IsPremium: false, role: "User" }
+};
+
 interface VisualEngineProps {
   children: React.ReactNode;
   db?: any;
@@ -48,16 +53,45 @@ function VisualEngineContent({
   db: any;
   offsets: any;
 }) {
-  const { mode } = useVisualEngine();
+  const { mode, setMode, isAuthorized } = useVisualEngine();
 
   if (mode !== "edit") {
     // If not in edit mode, completely bypass all canvas sandboxes and frame layouts
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        {/* Preview mode hides the studio. Keep a small way back for an authorized editor. */}
+        {isAuthorized && (
+          <button
+            onClick={() => setMode("edit")}
+            title="Back to edit mode"
+            style={{
+              position: "fixed",
+              right: "16px",
+              bottom: "16px",
+              zIndex: 2147483000,
+              padding: "8px 14px",
+              fontSize: "12px",
+              fontWeight: 600,
+              fontFamily: "system-ui, sans-serif",
+              color: "#ffffff",
+              background: "#4f46e5",
+              border: "none",
+              borderRadius: "999px",
+              cursor: "pointer",
+              boxShadow: "0 4px 14px rgba(0, 0, 0, 0.25)"
+            }}
+          >
+            Edit Mode
+          </button>
+        )}
+      </>
+    );
   }
 
   return (
     <VESandboxBoundary
-      initialDb={db && Object.keys(db).length > 0 ? db : { settings: {}, user: {} }}
+      initialDb={db && Object.keys(db).length > 0 ? db : DEFAULT_DB}
       initialOffsets={offsets}
     >
       <VisualEngineCanvas>{children}</VisualEngineCanvas>

@@ -8,7 +8,7 @@ interface SelectionOverlayProps {
   marqueeStart: { x: number; y: number } | null;
   marqueeEnd: { x: number; y: number } | null;
   canvasRef: React.RefObject<HTMLDivElement | null>;
-  handleDragStart: (id: string, e: React.MouseEvent) => void;
+  handleDragStart: (id: string, e: React.PointerEvent) => void;
 }
 
 export function SelectionOverlay({
@@ -71,11 +71,13 @@ export function SelectionOverlay({
               fontWeight: "bold",
               cursor: "grab",
               pointerEvents: "auto",
+              // Let a finger drag the handle without scrolling the canvas.
+              touchAction: "none",
               display: "flex",
               alignItems: "center",
               gap: "4px"
             }}
-            onMouseDown={(e) => handleDragStart(rect.id, e)}
+            onPointerDown={(e) => handleDragStart(rect.id, e)}
           >
             ⠿ {rect.name}
           </div>

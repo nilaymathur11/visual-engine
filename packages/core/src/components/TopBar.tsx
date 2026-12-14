@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useVisualEngine } from "../context/VisualEngineContext";
+import { useViewport } from "../hooks/useViewport";
 import {
   Undo2,
   Redo2,
@@ -46,6 +47,8 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
     setIsLexicalEdit,
     addLog
   } = useVisualEngine();
+
+  const { isMobile, isNarrow } = useViewport();
 
   // Dark/Light Mode state
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -97,38 +100,50 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
   return (
     <header
       style={{
-        height: "48px",
+        minHeight: "48px",
         background: "var(--tg-header-bg, rgba(10, 10, 12, 0.95))",
         backdropFilter: "blur(12px)",
         borderBottom: "1px solid hsl(var(--border))",
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        padding: "0 20px",
+        flexWrap: isNarrow ? "wrap" : "nowrap",
+        gap: isNarrow ? "8px" : "0",
+        padding: isMobile ? "6px 10px" : isNarrow ? "8px 12px" : "0 20px",
         color: "hsl(var(--text-main))",
         zIndex: 1000,
         userSelect: "none"
       }}
     >
       {/* Left Section: Branding, Mode & Role selectors */}
-      <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: isMobile ? "8px" : "16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontSize: "16px", color: "hsl(var(--accent-cyan))" }}>⚡</span>
+          <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="ve-topbar-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stopColor="#863bff" />
+                <stop offset="1" stopColor="#4f46e5" />
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="8" fill="url(#ve-topbar-bg)" />
+            <path d="M8 9 L16 23 L24 9" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <circle cx="16" cy="23" r="2.5" fill="#22d3ee" />
+          </svg>
           <span
             style={{
               fontSize: "14px",
               fontWeight: 800,
-              letterSpacing: "0.05em",
-              background: "linear-gradient(to right, hsl(var(--accent-cyan)), hsl(var(--primary)))",
-              WebkitBackgroundClip: "text",
-              WebkitTextFillColor: "transparent"
+              letterSpacing: "0.02em",
+              color: "hsl(var(--text-main))"
             }}
           >
-            VisualEngine Studio
+            {isMobile ? "VE Studio" : "VisualEngine Studio"}
           </span>
         </div>
 
-        <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+        {!isMobile && (
+          <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+        )}
 
         {/* Mode toggle */}
         <div
@@ -178,7 +193,9 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
         {/* Role dropdown */}
         {mode === "edit" && (
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Role:</span>
+            {!isMobile && (
+              <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Role:</span>
+            )}
             <select
               value={selectedRole}
               onChange={(e) => setSelectedRole(e.target.value)}
@@ -193,16 +210,18 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
                 cursor: "pointer"
               }}
             >
-              <option value="Guest">Guest</option>
-              <option value="User">User</option>
-              <option value="Admin">Admin</option>
+              {/* Values must match the role names used by the guardrails. */}
+              <option value="guest">Guest</option>
+              <option value="user">User</option>
+              <option value="admin">Admin</option>
+              <option value="owner">Owner</option>
             </select>
           </div>
         )}
       </div>
 
       {/* Center Section: Core Actions (Undo/Redo & Select Page) */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: isMobile ? "6px" : "12px" }}>
         {mode === "edit" && (
           <>
             <div
@@ -281,7 +300,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
                 title="Undo change (⌘Z)"
               >
                 <Undo2 size={13} />
-                <span>Undo</span>
+                {!isMobile && <span>Undo</span>}
               </button>
               <div style={{ width: "1px", background: "hsl(var(--border))", margin: "2px 0" }}></div>
               <button
@@ -309,7 +328,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
                 }}
                 title="Redo change (⌘⇧Z)"
               >
-                <span>Redo</span>
+                {!isMobile && <span>Redo</span>}
                 <Redo2 size={13} />
               </button>
             </div>
@@ -340,14 +359,14 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
               }}
             >
               <FileText size={13} />
-              <span>Select Entire Page</span>
+              {!isMobile && <span>Select Entire Page</span>}
             </button>
           </>
         )}
       </div>
 
       {/* Right Section: Theme Toggle & Transaction controls */}
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: isMobile ? "6px" : "12px" }}>
         {/* Dark/Light mode selector */}
         <button
           onClick={toggleTheme}
@@ -392,17 +411,20 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
             onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           >
             <BookOpen size={13} />
-            <span>Docs</span>
+            {!isMobile && <span>Docs</span>}
           </button>
         )}
 
-        <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+        {!isMobile && (
+          <div style={{ height: "16px", width: "1px", backgroundColor: "hsl(var(--border))" }}></div>
+        )}
 
-         {hasChanges && mode === "edit" ? (
-           <span style={{ fontSize: "11px", color: "hsl(var(--accent-cyan))" }}>Draft unsaved</span>
-         ) : (
-           <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Synced</span>
-         )}
+        {!isMobile &&
+          (hasChanges && mode === "edit" ? (
+            <span style={{ fontSize: "11px", color: "hsl(var(--accent-cyan))" }}>Draft unsaved</span>
+          ) : (
+            <span style={{ fontSize: "11px", color: "hsl(var(--text-muted))" }}>Synced</span>
+          ))}
 
         {mode === "edit" && (
           <button
@@ -420,7 +442,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
               alignItems: "center",
               gap: "4px",
               boxShadow: "0 0 10px rgba(99, 102, 241, 0.4)",
-              marginLeft: "10px"
+              marginLeft: isMobile ? "0" : "10px"
             }}
           >
             <Globe size={13} />

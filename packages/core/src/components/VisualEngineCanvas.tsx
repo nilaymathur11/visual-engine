@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { AIPopup } from "./AIPopup";
 import { SelectionOverlay } from "./SelectionOverlay";
+import { useViewport } from "../hooks/useViewport";
 
 interface VisualEngineCanvasProps {
   children: React.ReactNode;
@@ -46,8 +47,11 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     showAiPopup,
     setShowAiPopup,
     setAiPopupPosition,
-    canvasViewport
+    canvasViewport,
+    runAiPrompt
   } = useVisualEngine();
+
+  const { isMobile, isNarrow } = useViewport();
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -158,8 +162,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
   const [dragStartMouse, setDragStartMouse] = useState<{ x: number; y: number } | null>(null);
   const [dragStartOffset, setDragStartOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Handle Drag Start
-  const handleDragStart = (id: string, e: React.MouseEvent) => {
+  // Handle Drag Start (pointer events, so a finger works on touch screens)
+  const handleDragStart = (id: string, e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -186,11 +190,11 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     addLog("info", `Started dragging element: ${id}`);
   };
 
-  // Local Drag MouseMove and MouseUp Effect
+  // Local Drag Move and Release Effect
   useEffect(() => {
     if (!activeDragId || !dragStartMouse) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (e: PointerEvent) => {
       const deltaX = e.clientX - dragStartMouse.x;
       const deltaY = e.clientY - dragStartMouse.y;
 
@@ -222,7 +226,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       }
     };
 
-    const handleMouseUp = (e: MouseEvent) => {
+    const handleMouseUp = (e: PointerEvent) => {
       const deltaX = e.clientX - dragStartMouse.x;
       const deltaY = e.clientY - dragStartMouse.y;
       const finalOffset = {
@@ -249,11 +253,13 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       setDragStartMouse(null);
     };
 
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("pointermove", handleMouseMove);
+    window.addEventListener("pointerup", handleMouseUp);
+    window.addEventListener("pointercancel", handleMouseUp);
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+      window.removeEventListener("pointermove", handleMouseMove);
+      window.removeEventListener("pointerup", handleMouseUp);
+      window.removeEventListener("pointercancel", handleMouseUp);
     };
   }, [activeDragId, dragStartMouse, dragStartOffset, setDraftOffsets, pushHistoryCommand, addLog]);
 
@@ -424,8 +430,9 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           setIntersectedNodes(intersected);
           setSelectedNodeId(intersected[0]);
           setShowAiPopup(true);
+          const visibleTop = top - containerRect.top;
           setAiPopupPosition({ x: relLeft, y: relTop });
-          setPopupPositionMode(relTop < 240 ? "below" : "above");
+          setPopupPositionMode(visibleTop < 380 ? "below" : "above");
           setIsLexicalEdit(false);
           addLog("info", `Marquee selection: intersected ${intersected.length} nodes.`);
         } else {
@@ -460,8 +467,9 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               width: elRect.width,
               height: elRect.height
             });
+            const visibleTop = elRect.top - containerRect.top;
             setAiPopupPosition({ x: relLeft, y: relTop });
-            setPopupPositionMode(relTop < 240 ? "below" : "above");
+            setPopupPositionMode(visibleTop < 380 ? "below" : "above");
             setIsLexicalEdit(false);
             addLog("info", `Clicked to select node: ${clickedVeId}`);
           }
@@ -531,6 +539,9 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         return;
       }
 
+      // Prevent turning container elements with child tags into inline editable text
+      if (editableEl.children.length > 0) return;
+
       const originalValue = editableEl.innerText || "";
       editableEl.contentEditable = "true";
       editableEl.focus();
@@ -552,6 +563,18 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               const success = executeDbMutation(dbTable, dbColumn, newValue);
               if (!success) {
                 editableEl.innerText = originalValue;
+              } else {
+                pushHistoryCommand({
+                  id: Math.random().toString(36).substr(2, 9),
+                  type: "PROP_UPDATE",
+                  targetVeId: targetNode.properties.veId || targetNode.id,
+                  payload: {
+                    field: dbColumn,
+                    oldValue: originalValue,
+                    newValue,
+                    table: dbTable
+                  }
+                });
               }
             },
             () => {
@@ -699,201 +722,144 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     };
   }, [mode]);
 
-  const executeSelectionAiPrompt = () => {
-    if (!aiPrompt.trim()) return;
+  const executeSelectionAiPrompt = async () => {
+    if (!aiPrompt.trim() || isAiLoading) return;
     setIsAiLoading(true);
-    addLog("info", `[AI Engine] Visual selection prompt: "${aiPrompt}"`);
+    addLog("info", `[AI] Sending ${intersectedNodes.length} selected element(s) to the model.`);
 
-    setTimeout(() => {
-      let success = false;
-      const promptLower = aiPrompt.toLowerCase();
+    // Only the selected elements leave the browser. No file paths, no other pages.
+    const targets = intersectedNodes
+      .map((nodeId) => graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId))
+      .filter((n): n is any => !!n)
+      .map((n) => ({
+        veId: n.properties.veId || n.id,
+        filePath: n.properties.filePath,
+        tagName: n.properties.tagName,
+        text: n.properties.textContent,
+        dbTable: n.properties.dbTable,
+        dbColumn: n.properties.dbColumn
+      }))
+      .filter((t) => !!t.veId);
 
-      intersectedNodes.forEach((nodeId) => {
-        const node = graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId);
-        if (!node) return;
+    try {
+      const result = await runAiPrompt(aiPrompt, targets);
 
-        let isCodeMutation = false;
-        let className: string | undefined;
-        let style: Record<string, unknown> | undefined;
-        let text: string | undefined;
+      if (!result.success) {
+        addLog("error", `[AI] ${result.error}`);
+        return;
+      }
+      if (!result.edits || result.edits.length === 0) {
+        addLog("warn", `[AI] No change made. ${result.message || ""}`.trim());
+        return;
+      }
 
-        if (promptLower.includes("class") || promptLower.includes("classname")) {
-          const classMatch = aiPrompt.match(/(?:class|classname)\s+(?:name\s+)?(?:to\s+)?['"]?([^'"]+)['"]?/i);
-          if (classMatch) {
-            className = classMatch[1].trim();
-            isCodeMutation = true;
-          }
-        }
-
-        if (promptLower.includes("text") || promptLower.includes("content") || promptLower.includes("write")) {
-          const textMatch = aiPrompt.match(/(?:text|content|write)\s+(?:to\s+)?['"]?([^'"]+)['"]?/i);
-          if (textMatch) {
-            text = textMatch[1].trim();
-            isCodeMutation = true;
-          }
-        }
-
-        if (promptLower.includes("style") || promptLower.includes("padding") || promptLower.includes("color") || promptLower.includes("background")) {
-          style = {};
-          if (promptLower.includes("color to")) {
-            const m = aiPrompt.match(/color to\s+['"]?([^'"]+)['"]?/i);
-            if (m) style.color = m[1].trim();
-          }
-          if (promptLower.includes("background to")) {
-            const m = aiPrompt.match(/background to\s+['"]?([^'"]+)['"]?/i);
-            if (m) style.backgroundColor = m[1].trim();
-          }
-          if (promptLower.includes("padding to")) {
-            const m = aiPrompt.match(/padding to\s+['"]?([^'"]+)['"]?/i);
-            if (m) style.padding = m[1].trim();
-          }
-          if (Object.keys(style).length > 0) {
-            isCodeMutation = true;
-          } else {
-            style = undefined;
-          }
-        }
-
-        if (isCodeMutation && node.properties.filePath && node.properties.veId) {
-          const field = text !== undefined ? "text" : className !== undefined ? "className" : "style";
-          const oldValue = field === "text"
-            ? (node.properties.textContent || "")
-            : field === "className"
-            ? (node.properties.className || "")
-            : (node.properties.style || {});
-          const newValue = field === "text" ? text : field === "className" ? className : style;
-
-          mutateCode(node.properties.filePath, node.properties.veId, { className, style, text }).then((ok) => {
-            if (ok) {
-              addLog("success", `[AI Code Optimizer] AST element overrides applied successfully.`);
-              pushHistoryCommand({
-                id: Math.random().toString(36).substr(2, 9),
-                type: "CODE_MUTATION",
-                targetVeId: node.properties.veId,
-                payload: {
-                  field,
-                  oldValue,
-                  newValue,
-                  filePath: node.properties.filePath
-                }
-              });
-            }
-          });
-          success = true;
-          return;
-        }
-
-        if (node.type === "Page") {
-          let newBanner = draftDb.settings.bannerText;
-          const oldBanner = newBanner;
-          if (promptLower.includes("uppercase") || promptLower.includes("caps")) {
-            newBanner = String(newBanner).toUpperCase();
-          } else if (promptLower.includes("french")) {
-            newBanner = "Bienvenue sur visualengine-demo";
-          } else if (promptLower.includes("spanish")) {
-            newBanner = "Bienvenido a visualengine-demo";
-          } else {
-            newBanner = aiPrompt;
-          }
-          
-          const mutateSuccess = executeDbMutation("settings", "bannerText", newBanner, true);
-          if (mutateSuccess) {
-            pushHistoryCommand({
-              id: Math.random().toString(36).substr(2, 9),
-              type: "PROP_UPDATE",
-              targetVeId: node.id,
-              payload: { field: "bannerText", oldValue: oldBanner, newValue: newBanner, table: "settings" }
-            });
-            
-            if (promptLower.includes("premium") || promptLower.includes("vip")) {
-              const oldPremium = draftDb.user.IsPremium;
-              executeDbMutation("user", "IsPremium", true, true);
-              pushHistoryCommand({
-                id: Math.random().toString(36).substr(2, 9),
-                type: "PROP_UPDATE",
-                targetVeId: "node:database:user:IsPremium",
-                payload: { field: "IsPremium", oldValue: oldPremium, newValue: true, table: "user" }
-              });
-            }
-            
-            success = true;
-            addLog("success", `[AI Page Optimizer] Completed page-wide AST and DB mutation overlays.`);
-          }
-          return;
-        }
-
-        const guardrailResult = VisualEngineGuardrails.validateMutation(
-          node,
-          graphNodes,
-          graphEdges,
-          { role: selectedRole }
+      let applied = 0;
+      for (const edit of result.edits) {
+        const node = graphNodes.find(
+          (n) => n.properties.veId === edit.veId || n.id === edit.veId
         );
+        if (!node) continue;
 
-        if (!guardrailResult.allowed) {
-          addLog(
-            "error",
-            `AI mutation blocked on sensitive node ${nodeId}: ${guardrailResult.reason}`
-          );
-          return;
-        }
-
-        const table = node.properties.dbTable || (node.id.includes("h1") ? "settings" : "user");
-        const field =
-          node.properties.dbColumn || (node.id.includes("h1") ? "bannerText" : "username");
-        const oldValue = draftDb[table]?.[field];
-
-        if (oldValue !== undefined) {
-          let newValue = oldValue;
-          if (promptLower.includes("uppercase") || promptLower.includes("caps")) {
-            newValue = String(oldValue).toUpperCase();
-          } else if (promptLower.includes("french")) {
-            newValue = "Bienvenue sur visualengine-demo";
-          } else if (promptLower.includes("spanish")) {
-            newValue = "Bienvenido a visualengine-demo";
-          } else {
-            newValue = aiPrompt;
-          }
-
-          const mutateSuccess = executeDbMutation(table, field, newValue, true);
-          if (mutateSuccess) {
+        // A value that lives in the database goes to the database.
+        if (edit.dbTable && edit.dbColumn) {
+          const oldValue =
+            draftDb?.[edit.dbTable]?.[edit.dbColumn] ?? node.properties.textContent ?? "";
+          const ok = executeDbMutation(edit.dbTable, edit.dbColumn, edit.dbValue, true);
+          if (ok) {
             pushHistoryCommand({
               id: Math.random().toString(36).substr(2, 9),
               type: "PROP_UPDATE",
-              targetVeId: node.id,
-              payload: { field, oldValue, newValue, table }
+              targetVeId: node.properties.veId || node.id,
+              payload: {
+                field: edit.dbColumn,
+                oldValue,
+                newValue: edit.dbValue,
+                table: edit.dbTable
+              }
             });
-            success = true;
-            addLog(
-              "success",
-              `[AI Engine] Applied selection patch: SET [${table}.${field}] = "${newValue}"`
-            );
+            applied += 1;
           }
+          continue;
         }
-      });
 
-      setIsAiLoading(false);
-      if (success) {
+        if (!node.properties.filePath || !node.properties.veId) continue;
+        const domEl = document.querySelector(
+          `[data-ve-id="${CSS.escape(node.properties.veId)}"]`
+        ) as HTMLElement | null;
+        const oldText =
+          domEl && domEl.children.length === 0
+            ? domEl.innerText
+            : (node.properties.textContent ?? "");
+        const oldClassName = domEl?.getAttribute("class") ?? undefined;
+        const ok = await mutateCode(node.properties.filePath, node.properties.veId, {
+          text: edit.text,
+          className: edit.className,
+          style: edit.style
+        });
+        if (ok) {
+          if (edit.text !== undefined) {
+            pushHistoryCommand({
+              id: Math.random().toString(36).substr(2, 9),
+              type: "CODE_MUTATION",
+              targetVeId: node.properties.veId,
+              payload: {
+                field: "text",
+                oldValue: oldText,
+                newValue: edit.text,
+                filePath: node.properties.filePath
+              }
+            });
+          } else if (edit.className !== undefined) {
+            pushHistoryCommand({
+              id: Math.random().toString(36).substr(2, 9),
+              type: "CODE_MUTATION",
+              targetVeId: node.properties.veId,
+              payload: {
+                field: "className",
+                oldValue: oldClassName,
+                newValue: edit.className,
+                filePath: node.properties.filePath
+              }
+            });
+          }
+          applied += 1;
+        }
+      }
+
+      if (applied > 0) {
+        addLog("success", `[AI] ${applied} change(s) applied. ${result.message || ""}`.trim());
         setAiPrompt("");
         setShowAiPopup(false);
         setIntersectedNodes([]);
         setMarqueeRect(null);
       } else {
-        addLog(
-          "error",
-          `[AI Engine] Prompt did not target any valid writable element in selection.`
-        );
+        addLog("error", "[AI] The model answered, but no change matched this selection.");
       }
-    }, 1000);
+    } finally {
+      setIsAiLoading(false);
+    }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", backgroundColor: "#0c0c0e" }}>
+    <div
+      className="ve-studio-root"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        // 100dvh follows the visible area on phones (dynamic browser bars).
+        height: "100dvh",
+        width: "100%",
+        overflow: "hidden",
+        backgroundColor: "#0c0c0e"
+      }}
+    >
       <TopBar />
 
       <div
         ref={containerRef}
         style={{
           display: "flex",
+          flexDirection: isNarrow ? "column" : "row",
           flex: 1,
           overflow: "hidden",
           minHeight: 0,
@@ -901,16 +867,19 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           cursor: isResizing ? "col-resize" : "default"
         }}
       >
-        {/* Left Pane: Canvas container */}
+        {/* Canvas pane. On tablets and phones it sits above the sidebar. */}
         <div
           style={{
-            width: mode === "edit" ? `${leftPanePercentage}%` : "100%",
-            flexShrink: 0,
-            padding: "20px",
+            width: mode === "edit" && !isNarrow ? `${leftPanePercentage}%` : "100%",
+            height: isNarrow && mode === "edit" ? (isMobile ? "46%" : "55%") : undefined,
+            flexShrink: isNarrow ? 0 : 1,
+            flexGrow: isNarrow ? 0 : 1,
+            padding: isMobile ? "8px" : "20px",
             display: "flex",
             flexDirection: "column",
             backgroundColor: "#0c0c0e",
-            overflow: "hidden"
+            overflow: "hidden",
+            minWidth: 0
           }}
         >
           <div
@@ -923,25 +892,28 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           >
             <h3
               style={{
-                fontSize: "14px",
+                fontSize: isMobile ? "11px" : "14px",
                 color: "#a1a1aa",
                 textTransform: "uppercase",
-                letterSpacing: "0.05em"
+                letterSpacing: "0.05em",
+                margin: 0
               }}
             >
               1. Live Webpage Canvas
             </h3>
-            <span
-              style={{
-                fontSize: "12px",
-                color: "#00ffff",
-                background: "rgba(0, 255, 255, 0.08)",
-                padding: "2px 8px",
-                borderRadius: "4px"
-              }}
-            >
-              Active Port: 3000
-            </span>
+            {!isMobile && (
+              <span
+                style={{
+                  fontSize: "12px",
+                  color: "#00ffff",
+                  background: "rgba(0, 255, 255, 0.08)",
+                  padding: "2px 8px",
+                  borderRadius: "4px"
+                }}
+              >
+                Active Port: 3000
+              </span>
+            )}
           </div>
  
           <div
@@ -964,7 +936,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               onMouseLeave={handleCanvasMouseLeave}
               style={{
                 flex: 1,
-                padding: "30px",
+                padding: isMobile ? "10px" : "30px",
                 background: "transparent",
                 overflow: "auto",
                 position: "relative",
@@ -972,7 +944,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                 userSelect: mode === "edit" ? "none" : "auto",
                 display: "flex",
                 alignItems: canvasViewport !== "responsive" ? "center" : "flex-start",
-                justifyContent: canvasViewport !== "responsive" ? "center" : "flex-start"
+                justifyContent: canvasViewport !== "responsive" ? "center" : "flex-start",
+                minHeight: 0
               }}
             >
               <SelectionOverlay
@@ -1026,8 +999,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           </div>
         </div>
  
-        {/* Resizable Divider Bar */}
-        {mode === "edit" && (
+        {/* Resizable Divider Bar (desktop only) */}
+        {mode === "edit" && !isNarrow && (
           <div
             onMouseDown={startResizing}
             style={{
@@ -1053,9 +1026,30 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           </div>
         )}
  
-        {/* Right Pane: Graph visualizer drawer */}
+        {/* Sidebar pane. Full width below the canvas on tablets and phones. */}
         {mode === "edit" && (
-          <div style={{ width: `${100 - leftPanePercentage}%`, height: "100%", flexShrink: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div
+            style={
+              isNarrow
+                ? {
+                    width: "100%",
+                    flex: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                    borderTop: "1px solid hsl(var(--border))"
+                  }
+                : {
+                    width: `${100 - leftPanePercentage}%`,
+                    height: "100%",
+                    flexShrink: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden"
+                  }
+            }
+          >
             <Sidebar />
           </div>
         )}

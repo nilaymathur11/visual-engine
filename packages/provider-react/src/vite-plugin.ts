@@ -4,23 +4,73 @@ import * as babel from "@babel/core";
 import { visualEngineBabelPlugin } from "./babel-plugin";
 import * as path from "path";
 import * as fs from "fs";
+import { createRequire } from "module";
 import { VisualEngineServerCore } from "@visualengine/core/dist/server/VisualEngineServerCore";
-const babelPresetReact = require("@babel/preset-react");
-const babelPresetTypescript = require("@babel/preset-typescript");
+// Static imports, not require(): the published package ships an ESM build, and
+// require() does not exist in ESM.
+// These two packages ship no type file.
+// @ts-expect-error -- untyped CommonJS module
+import babelPresetReact from "@babel/preset-react";
+// @ts-expect-error -- untyped CommonJS module
+import babelPresetTypescript from "@babel/preset-typescript";
+
+/**
+ * True when the user's project can resolve this package name.
+ * The monorepo links `@visualengine/core` and `@visualengine/sdk-runtime` as
+ * CommonJS builds, so Vite must pre-bundle them or the browser gets a CJS file
+ * and fails with "doesn't provide an export named".
+ * A project that installs the single `visual-engine` package has no such names,
+ * so we add only the ones that exist.
+ */
+function canResolveFromProject(name: string): boolean {
+  try {
+    createRequire(path.join(process.cwd(), "package.json")).resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Minimal .env reader for the dev server. Values already set in the shell win.
+ */
+function loadDotEnv(envPath: string) {
+  if (!fs.existsSync(envPath)) return;
+  const content = fs.readFileSync(envPath, "utf-8");
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
 
 export function visualEnginePlugin(): any {
   return {
     name: "vite-plugin-visual-engine",
     enforce: "pre",
     config() {
+      const preBundle = [
+        "@visualengine/core",
+        "@visualengine/sdk-runtime",
+        "visual-engine"
+      ].filter(canResolveFromProject);
+
       return {
         optimizeDeps: {
           exclude: ["pg", "ioredis"],
-          include: [
-            "visual-engine",
-            "@visualengine/core",
-            "@visualengine/sdk-runtime"
-          ]
+          include: preBundle
         },
         resolve: {
           alias: {
@@ -67,11 +117,16 @@ export function visualEnginePlugin(): any {
     },
 
     async transformIndexHtml(html: string, ctx: any) {
-      const host = ctx.req?.headers.host || "localhost:5173";
-      return await VisualEngineServerCore.injectEditAuthorizedScript(html, ctx.originalUrl || "", host);
+      const host = ctx.req?.headers?.host || "localhost:5173";
+      const requestUrl = ctx.originalUrl || ctx.req?.url || ctx.path || "";
+      return await VisualEngineServerCore.injectEditAuthorizedScript(html, requestUrl, host);
     },
 
     configureServer(server: any) {
+      // Vite loads .env files for the client bundle only. The server side of this
+      // plugin reads process.env, so copy the workspace .env values in once.
+      loadDotEnv(path.join(server.config.envDir || process.cwd(), ".env"));
+
       // Auto-create local config file if it doesn't exist
       const configPath = path.join(process.cwd(), "visualengine.config.json");
       if (!fs.existsSync(configPath)) {

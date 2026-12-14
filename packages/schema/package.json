@@ -1,18 +1,33 @@
 {
+  "private": true,
   "name": "@visualengine/schema",
   "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nilaymathur11/visual-engine.git",
+    "directory": "packages/schema"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "private": true,
   "scripts": {
     "postinstall": "prisma generate",
-    "build": "prisma generate && tsc"
+    "build": "prisma generate && tsc",
+    "db:push": "prisma db push",
+    "db:seed": "node prisma/seed.js"
   },
   "dependencies": {
-    "@prisma/client": "^5.14.0"
+    "@prisma/client": "^5.14.0",
+    "prisma": "^5.14.0"
   },
   "devDependencies": {
-    "prisma": "^5.14.0",
     "typescript": "^5.4.5"
-  }
+  },
+  "files": [
+    "dist",
+    "prisma/schema.prisma"
+  ]
 }

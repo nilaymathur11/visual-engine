@@ -1,6 +1,16 @@
 {
+  "private": true,
   "name": "@visualengine/sdk-runtime",
   "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nilaymathur11/visual-engine.git",
+    "directory": "packages/sdk-runtime"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,5 +35,8 @@
     "react-dom": "^19.2.7",
     "typescript": "^5.4.5",
     "vitest": "^1.6.0"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

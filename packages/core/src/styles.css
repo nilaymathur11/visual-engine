@@ -259,3 +259,63 @@
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.05);
 }
 
+
+/* ============================================================
+   Tablet and phone layout
+   The studio stacks the canvas above the sidebar under 1024px.
+   ============================================================ */
+@media (max-width: 1024px) {
+  .tree-row {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+
+  .tree-container {
+    gap: 2px;
+  }
+
+  .floating-ai-popup {
+    width: min(330px, calc(100vw - 24px));
+  }
+
+  .transaction-bar {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    transform: none;
+    border-radius: 12px;
+    padding: 10px 14px;
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .tree-row {
+    font-size: 12px;
+    padding: 8px 6px;
+  }
+
+  .selection-marquee {
+    border-width: 2px;
+  }
+}
+
+/* Touch screens: bigger drag target */
+@media (hover: none), (pointer: coarse) {
+  .drag-handle {
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+}
+
+/* Studio shell: use the real visible height on phones (dynamic toolbars) */
+.ve-studio-root {
+  height: 100vh;
+  width: 100%;
+}
+
+@supports (height: 100dvh) {
+  .ve-studio-root {
+    height: 100dvh;
+  }
+}

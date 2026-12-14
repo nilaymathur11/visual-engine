@@ -1,4 +1,4 @@
-import { prisma } from "@visualengine/database";
+import { getPrisma } from "@visualengine/database";
 import * as crypto from "crypto";
 
 export interface GeneratedKeyPayload {
@@ -28,6 +28,7 @@ export function generateLicenseKey(): GeneratedKeyPayload {
  * Registers a new client profile.
  */
 export async function registerClientProfile(companyName: string) {
+  const prisma = await getPrisma();
   return await prisma.profile.create({
     data: {
       companyName
@@ -39,6 +40,7 @@ export async function registerClientProfile(companyName: string) {
  * Retrieves all registered client profiles with their license metadata.
  */
 export async function getClientProfiles() {
+  const prisma = await getPrisma();
   return await prisma.profile.findMany({
     include: {
       licenses: true
@@ -59,6 +61,7 @@ export async function createClientLicense(
   allowedDomains: string[]
 ): Promise<{ success: boolean; rawKey?: string; error?: string }> {
   try {
+    const prisma = await getPrisma();
     const { rawKey, keyPrefix, apiKeyHash } = generateLicenseKey();
     
     await prisma.license.create({

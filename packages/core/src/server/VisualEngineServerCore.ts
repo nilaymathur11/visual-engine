@@ -5,56 +5,139 @@ import type { Pool } from "../db-sync/ShardDirectory";
 import type { Redis } from "../db-sync/CacheInvalidationService";
 import { GitSyncService } from "../sync/GitSyncService";
 import { OverrideRegistry } from "../sync/OverrideRegistry";
-import { loadConfig, getSecret } from "../config/config";
+import {
+  loadConfig,
+  getSecret,
+  getTenantId,
+  getRecordIds,
+  getTokenSecret,
+  getTokenTtlSeconds
+} from "../config/config";
+import { CacheInvalidationService } from "../db-sync/CacheInvalidationService";
 import { validateLicenseDirectly } from "@visualengine/database";
+import {
+  resolveSafePath,
+  isSafeRepoPath,
+  isSameOriginRequest,
+  isLocalHost,
+  sanitizeText,
+  sanitizeClassName,
+  sanitizeStyle,
+  sanitizeDbValue,
+  sanitizeIdentifier,
+  onJsonBody,
+  applyApiHeaders,
+  sha256
+} from "./security";
+import {
+  AiNotConfiguredError,
+  AiUpstreamError,
+  buildAiMessages,
+  callAiModel,
+  parseAiEdits,
+  readAiSettings,
+  type AiTarget
+} from "./ai";
+import { IdempotencyStore, Metrics, RateLimiter } from "./metrics";
+import { createSessionToken, readSessionToken, verifySessionToken } from "./session-token";
 
-// Dynamic requirements resolved on server context only to maintain clean browser bundling
-const reqFn = typeof window === "undefined" ? (typeof module !== "undefined" && typeof module.require === "function" ? module.require.bind(module) : undefined) : undefined;
+// Babel is imported statically: this module runs on the dev server only, and a
+// require() shim is empty when the bundler loads it as ESM.
+import * as parser from "@babel/parser";
+import traverse from "@babel/traverse";
+import generate from "@babel/generator";
+import * as t from "@babel/types";
 
-const parser = reqFn ? reqFn("@babel/" + "parser") : null;
-const traverse = reqFn ? reqFn("@babel/" + "traverse").default : null;
-const generate = reqFn ? reqFn("@babel/" + "generator").default : null;
-const t = reqFn ? reqFn("@babel/" + "types") : null;
+// Database drivers stay optional so the package also loads without them.
+const reqFn =
+  typeof window === "undefined"
+    ? typeof module !== "undefined" && typeof module.require === "function"
+      ? module.require.bind(module)
+      : undefined
+    : undefined;
 
 const pg = reqFn ? reqFn("p" + "g") : null;
-const ioredis = reqFn ? reqFn("io" + "redis") : null;
 
-interface UserSetting {
-  bannerText: string;
+/** Quotes an SQL identifier after the caller validated it. */
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
 }
 
-interface UserProfile {
-  username: string;
-  IsPremium: boolean;
-  role: string;
+const SQL_IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+const SECRET_KEY_PATTERN = /(secret|token|password|apikey|api_key|credential)/i;
+
+/**
+ * Copies a config object and hides anything that looks like a secret.
+ * The studio reads this file, so a pasted token must not travel to the browser.
+ */
+function redactSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  if (value && typeof value === "object") {
+    const output: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      output[key] = SECRET_KEY_PATTERN.test(key) ? "[redacted]" : redactSecrets(inner);
+    }
+    return output;
+  }
+  return value;
 }
 
 export class VisualEngineServerCore {
   private static dbPool: Pool | null = null;
-  private static redisClient: Redis | null = null;
   private static licenseCache: Record<string, { valid: boolean; timestamp: number }> = {};
   private static CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache TTL
+  private static idempotency = new IdempotencyStore(10 * 60 * 1000);
+  private static writeLimiter = new RateLimiter(120, 60 * 1000);
+  private static readLimiter = new RateLimiter(600, 60 * 1000);
+  private static configLoadedFromDisk = false;
 
+  /**
+   * Loads visualengine.config.json once, so the server sees git, cache and tenant settings.
+   */
+  private static ensureConfigFromDisk(configPath: string): void {
+    if (this.configLoadedFromDisk) return;
+    this.configLoadedFromDisk = true;
+    try {
+      if (fs.existsSync(configPath)) {
+        const fileConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+        loadConfig({ ...loadConfig(), ...fileConfig });
+        console.log("[VisualEngine API] Configuration loaded from visualengine.config.json");
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.warn("[VisualEngine API] Could not read visualengine.config.json:", errMsg);
+    }
+  }
+
+  /** Creates tables and the demo rows for this tenant. */
   public static async getDbPool(): Promise<Pool | null> {
     if (this.dbPool) return this.dbPool;
     const url = process.env.DATABASE_URL || getSecret("DATABASE_URL");
     if (!url || !pg) return null;
+    const { settingsId, userId } = getRecordIds();
     try {
       const pool = new pg.Pool({ connectionString: url });
       await pool.query(`
         CREATE TABLE IF NOT EXISTS settings (
           id VARCHAR(255) PRIMARY KEY,
           bannerText TEXT
-        );
+        )`);
+      await pool.query(`
         CREATE TABLE IF NOT EXISTS "user" (
           id VARCHAR(255) PRIMARY KEY,
           username VARCHAR(255),
           "IsPremium" BOOLEAN,
           role VARCHAR(255)
-        );
-        INSERT INTO settings (id, bannerText) VALUES ('rec_settings_01', 'Welcome to visualengine-demo') ON CONFLICT DO NOTHING;
-        INSERT INTO "user" (id, username, "IsPremium", role) VALUES ('rec_user_98213', 'nilay_mathur', false, 'User') ON CONFLICT DO NOTHING;
-      `);
+        )`);
+      await pool.query(
+        "INSERT INTO settings (id, bannerText) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        [settingsId, "Welcome to visualengine-demo"]
+      );
+      await pool.query(
+        'INSERT INTO "user" (id, username, "IsPremium", role) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+        [userId, "nilay_mathur", false, "User"]
+      );
       this.dbPool = pool;
       return pool;
     } catch (err: unknown) {
@@ -62,6 +145,56 @@ export class VisualEngineServerCore {
       console.warn("[VisualEngine API] Database bootstrap failed:", errMsg);
       return null;
     }
+  }
+
+  /**
+   * Accepts either a signed session token or the raw license key.
+   * The token path avoids a license lookup on every request.
+   */
+  public static async authorizeRequest(
+    req: IncomingMessage,
+    secretKey: string | undefined
+  ): Promise<{ ok: boolean; error?: string }> {
+    const host = req.headers.host || "localhost:5173";
+
+    const token = readSessionToken(req.headers as Record<string, unknown>);
+    if (token) {
+      const tokenSecret = getTokenSecret();
+      if (tokenSecret) {
+        const result = verifySessionToken(token, tokenSecret);
+        // A token from another tenant must not open this workspace.
+        if (result.valid && result.payload.tenantId !== getTenantId()) {
+          Metrics.inc("auth.token.wrong_tenant");
+          return { ok: false, error: "Token belongs to another tenant" };
+        }
+        if (result.valid) return { ok: true };
+        Metrics.inc("auth.token.invalid");
+        return { ok: false, error: result.reason || "Invalid session token" };
+      }
+    }
+
+    // The raw key may also arrive in a header. A key in the URL ends up in
+    // server logs, browser history and the Referer header.
+    const headerKey = (req.headers["x-ve-key"] as string | undefined) || "";
+    const isValid = await this.validateLicenseOnline(secretKey || headerKey, host);
+    if (!isValid) return { ok: false, error: "Access denied" };
+    return { ok: true };
+  }
+
+  /**
+   * Splits a veId ("file:component:tag:line:col") from the right side, so file
+   * paths with colons (Windows drive letters) stay intact.
+   */
+  public static parseVeId(veId: string) {
+    const parts = veId.split(":");
+    if (parts.length < 5) return null;
+    const colStart = Number(parts.pop());
+    const lineStart = Number(parts.pop());
+    const tagName = parts.pop() as string;
+    parts.pop(); // component name
+    const filePath = parts.join(":");
+    if (!filePath || Number.isNaN(lineStart) || Number.isNaN(colStart)) return null;
+    return { filePath, tagName, lineStart, colStart };
   }
 
   public static mutateCodeString(
@@ -77,6 +210,10 @@ export class VisualEngineServerCore {
       plugins: ["jsx", "typescript"]
     });
 
+    // Source files on disk do not contain data-ve-id (the plugin adds it during the
+    // build only), so fall back to the line and column stored inside the veId.
+    const parsedVeId = this.parseVeId(veId);
+
     let mutated = false;
 
     traverse(ast, {
@@ -85,7 +222,20 @@ export class VisualEngineServerCore {
           (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "data-ve-id"
         ) as any;
 
-        if (idAttr && t.isStringLiteral(idAttr.value) && idAttr.value.value === veId) {
+        const matchesIdAttr =
+          idAttr && t.isStringLiteral(idAttr.value) && idAttr.value.value === veId;
+
+        let matchesLocation = false;
+        if (!matchesIdAttr && parsedVeId && pathNode.node.loc) {
+          const nameNode = pathNode.node.name;
+          const nodeTagName = t.isJSXIdentifier(nameNode) ? nameNode.name : null;
+          matchesLocation =
+            pathNode.node.loc.start.line === parsedVeId.lineStart &&
+            pathNode.node.loc.start.column === parsedVeId.colStart &&
+            nodeTagName === parsedVeId.tagName;
+        }
+
+        if (matchesIdAttr || matchesLocation) {
           if (typeof mutations.className === "string") {
             const classAttrIndex = pathNode.node.attributes.findIndex(
               (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "className"
@@ -107,8 +257,9 @@ export class VisualEngineServerCore {
               (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "style"
             );
             const properties = Object.entries(mutations.style).map(([k, v]) => {
+              // String keys accept any valid CSS-in-JS name and cannot break the syntax.
               return t.objectProperty(
-                t.identifier(k),
+                t.stringLiteral(k),
                 typeof v === "number" ? t.numericLiteral(v) : t.stringLiteral(String(v))
               );
             });
@@ -127,7 +278,9 @@ export class VisualEngineServerCore {
           if (typeof mutations.text === "string") {
             const parentElement = pathNode.parent as any;
             if (parentElement && parentElement.children) {
-              parentElement.children = [t.jsxText(mutations.text)];
+              // Write text as a string literal, so braces or tags in the value
+              // can never turn into code.
+              parentElement.children = [t.jsxExpressionContainer(t.stringLiteral(mutations.text))];
               mutated = true;
             }
           }
@@ -158,9 +311,19 @@ export class VisualEngineServerCore {
   public static async validateLicenseOnline(apiKey: string, host: string): Promise<boolean> {
     if (!apiKey) return false;
 
+    // Local development fallback: accept the workspace secret from the environment
+    // for localhost requests only. This keeps Postgres licensing for real deployments.
+    const isLocalHost =
+      host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.startsWith("[::1]");
+    const localKey = process.env.VISUALENGINE_SECRET_KEY || getSecret("VISUALENGINE_SECRET_KEY");
+    if (isLocalHost && localKey && apiKey === localKey) {
+      console.log(`[VisualEngine Security] Local development key accepted for host "${host}".`);
+      return true;
+    }
+
     const cacheKey = `${apiKey}:${host}`;
     const cached = this.licenseCache[cacheKey];
-    if (cached && (Date.now() - cached.timestamp < this.CACHE_TTL_MS)) {
+    if (cached && Date.now() - cached.timestamp < this.CACHE_TTL_MS) {
       return cached.valid;
     }
 
@@ -176,7 +339,11 @@ export class VisualEngineServerCore {
     }
   }
 
-  public static async injectEditAuthorizedScript(html: string, urlPath: string, host = "localhost:5173"): Promise<string> {
+  public static async injectEditAuthorizedScript(
+    html: string,
+    urlPath: string,
+    host = "localhost:5173"
+  ): Promise<string> {
     const urlObj = new URL(urlPath, "http://localhost");
     const veEdit = urlObj.searchParams.get("ve_edit");
     const veSecret = urlObj.searchParams.get("ve_secret");
@@ -185,39 +352,125 @@ export class VisualEngineServerCore {
     const isValid = await this.validateLicenseOnline(veSecret || "", host);
 
     if (veEdit === "true" && isValid) {
-      console.log(`[VisualEngine Server] Authorized access granted for domain "${domain}" using online license validation.`);
-      return html.replace(
-        "</head>",
-        `<script>window._ve_edit_authorized = true;</script></head>`
+      console.log(
+        `[VisualEngine Server] Authorized access granted for domain "${domain}" using online license validation.`
       );
+      return html.replace("</head>", `<script>window._ve_edit_authorized = true;</script></head>`);
     }
     return html;
   }
 
-  public static async handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  public static async handleApiRequest(
+    req: IncomingMessage,
+    res: ServerResponse
+  ): Promise<boolean> {
     const configPath = path.join(process.cwd(), "visualengine.config.json");
+    this.ensureConfigFromDisk(configPath);
+    const requestUrl = req.url || "";
 
-    if (req.url === "/api/visualengine/docs") {
+    // Every API reply carries the same hardening headers. The docs page sets its own.
+    if (requestUrl !== "/api/visualengine/docs") {
+      applyApiHeaders(res);
+    }
+
+    if (requestUrl === "/api/visualengine/docs") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.end(docsHtml);
       return true;
     }
 
-    if (req.url === "/api/visualengine/auth" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk: Buffer | string) => (body += chunk.toString()));
-      req.on("end", async () => {
+    // Liveness and readiness need no auth, so a load balancer can call them.
+    if (requestUrl === "/api/visualengine/health") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ status: "ok", uptimeSeconds: Metrics.snapshot().uptimeSeconds }));
+      return true;
+    }
+
+    if (requestUrl === "/api/visualengine/ready") {
+      const pool = await this.getDbPool();
+      res.statusCode = pool ? 200 : 503;
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          ready: !!pool,
+          tenantId: getTenantId(),
+          checks: { database: !!pool }
+        })
+      );
+      return true;
+    }
+
+    if (requestUrl === "/api/visualengine/metrics") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(Metrics.snapshot()));
+      return true;
+    }
+
+    Metrics.inc(`http.request.${(req.method || "GET").toLowerCase()}`);
+
+    // A browser on another site must not drive the editor APIs.
+    if (!isSameOriginRequest(req)) {
+      Metrics.inc("http.blocked.cross_origin");
+      res.statusCode = 403;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ success: false, error: "Cross-origin request blocked" }));
+      return true;
+    }
+
+    const clientIp = req.socket?.remoteAddress || "unknown";
+
+    // Reads are cheap, but not free: a loop of reads costs database time.
+    if (req.method === "GET") {
+      if (!this.readLimiter.take(`${getTenantId()}:${clientIp}`)) {
+        Metrics.inc("http.blocked.rate_limited");
+        res.statusCode = 429;
+        res.end(JSON.stringify({ success: false, error: "Rate limit exceeded" }));
+        return true;
+      }
+    }
+
+    if (req.method === "POST") {
+      const ip = clientIp;
+      if (!this.writeLimiter.take(`${getTenantId()}:${ip}`)) {
+        Metrics.inc("http.blocked.rate_limited");
+        res.statusCode = 429;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ success: false, error: "Rate limit exceeded" }));
+        return true;
+      }
+    }
+
+    if (requestUrl === "/api/visualengine/auth" && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
         try {
-          const payload = JSON.parse(body);
           const { secretKey } = payload;
           const host = req.headers.host || "localhost:5173";
           const isValid = await this.validateLicenseOnline(secretKey || "", host);
-          if (isValid) {
-            res.end(JSON.stringify({ success: true }));
-          } else {
+          if (!isValid) {
+            Metrics.inc("auth.denied");
+            res.statusCode = 401;
             res.end(JSON.stringify({ success: false, error: "Access denied" }));
+            return;
           }
+
+          // Short-lived signed token. The client sends it instead of the key.
+          const tokenSecret = getTokenSecret();
+          const tenantId = getTenantId();
+          const ttl = getTokenTtlSeconds();
+          const sessionToken = tokenSecret
+            ? createSessionToken({ tenantId, role: "editor" }, tokenSecret, ttl)
+            : null;
+
+          Metrics.inc("auth.granted");
+          res.end(
+            JSON.stringify({
+              success: true,
+              tenantId,
+              sessionToken,
+              expiresIn: ttl
+            })
+          );
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           res.end(JSON.stringify({ success: false, error: errMsg }));
@@ -226,52 +479,200 @@ export class VisualEngineServerCore {
       return true;
     }
 
-    if (req.url === "/api/visualengine/mutate-code" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk: Buffer | string) => (body += chunk.toString()));
-      req.on("end", async () => {
+    if (requestUrl === "/api/visualengine/ai" && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
         try {
-          const payload = JSON.parse(body);
-          const { filePath, veId, text, className, style, secretKey } = payload;
-
-          const host = req.headers.host || "localhost:5173";
-          const isValid = await this.validateLicenseOnline(secretKey || "", host);
-          if (!isValid) {
-            res.end(JSON.stringify({ success: false, error: "Access denied" }));
+          const auth = await this.authorizeRequest(req, payload.secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
             return;
           }
 
-          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
+          const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
+          if (!prompt) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: "A prompt is required" }));
+            return;
+          }
+          if (prompt.length > 2000) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: "The prompt is too long" }));
+            return;
+          }
+
+          // Only the selected elements go to the model. That keeps the cost low
+          // and stops the model from touching a file the user did not select.
+          const rawTargets = Array.isArray(payload.targets) ? payload.targets.slice(0, 20) : [];
+          const targets: AiTarget[] = [];
+          for (const raw of rawTargets) {
+            if (!raw || typeof raw !== "object") continue;
+            const item = raw as Record<string, unknown>;
+            if (typeof item.veId !== "string" || item.veId.length > 500) continue;
+            targets.push({
+              veId: item.veId,
+              filePath: typeof item.filePath === "string" ? item.filePath.slice(0, 500) : undefined,
+              tagName: typeof item.tagName === "string" ? item.tagName.slice(0, 50) : undefined,
+              text: typeof item.text === "string" ? item.text.slice(0, 500) : undefined,
+              dbTable: typeof item.dbTable === "string" ? item.dbTable.slice(0, 100) : undefined,
+              dbColumn: typeof item.dbColumn === "string" ? item.dbColumn.slice(0, 100) : undefined
+            });
+          }
+
+          if (targets.length === 0) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({ success: false, error: "Select at least one element first" })
+            );
+            return;
+          }
+
+          const settings = readAiSettings();
+          if (!settings.configured) {
+            Metrics.inc("ai.not_configured");
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                success: false,
+                code: "AI_NOT_CONFIGURED",
+                error: new AiNotConfiguredError().message
+              })
+            );
+            return;
+          }
+
+          const messages = buildAiMessages(prompt, targets);
+          const answer = await callAiModel(settings, messages);
+          const result = parseAiEdits(
+            answer,
+            targets.map((t) => t.veId)
+          );
+
+          Metrics.inc("ai.request");
+          res.end(
+            JSON.stringify({
+              success: true,
+              provider: settings.provider,
+              model: settings.model,
+              message: result.message,
+              edits: result.edits
+            })
+          );
+        } catch (err: unknown) {
+          if (err instanceof AiNotConfiguredError) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, code: err.code, error: err.message }));
+            return;
+          }
+          if (err instanceof AiUpstreamError) {
+            Metrics.inc("ai.error");
+            res.statusCode = 502;
+            res.end(JSON.stringify({ success: false, code: err.code, error: err.message }));
+            return;
+          }
+          const message = err instanceof Error ? err.message : String(err);
+          Metrics.inc("ai.error");
+          res.statusCode = 500;
+          res.end(JSON.stringify({ success: false, error: message }));
+        }
+      });
+      return true;
+    }
+
+    if (req.url === "/api/visualengine/mutate-code" && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
+        res.setHeader("Content-Type", "application/json");
+        try {
+          const { filePath, veId, text, className, style } = payload;
+          const secretKey = payload.secretKey;
+
+          const auth = await this.authorizeRequest(req, secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return;
+          }
+
+          // Validate each value before it reaches the AST.
+          if (text !== undefined) {
+            const result = sanitizeText(text);
+            if (!result.ok) {
+              res.end(JSON.stringify({ success: false, error: result.error }));
+              return;
+            }
+          }
+          if (className !== undefined) {
+            const result = sanitizeClassName(className);
+            if (!result.ok) {
+              res.end(JSON.stringify({ success: false, error: result.error }));
+              return;
+            }
+          }
+          if (style !== undefined) {
+            const result = sanitizeStyle(style);
+            if (!result.ok) {
+              res.end(JSON.stringify({ success: false, error: result.error }));
+              return;
+            }
+          }
+
+          const safeVeId = sanitizeIdentifier(veId, 500);
+          if (!safeVeId.ok) {
+            res.end(JSON.stringify({ success: false, error: "Invalid element id" }));
+            return;
+          }
+          if (!isSafeRepoPath(filePath)) {
+            res.end(
+              JSON.stringify({ success: false, error: "Access denied: invalid repository path" })
+            );
+            return;
+          }
+
+          const mutations = {
+            text: typeof text === "string" ? text : undefined,
+            className: typeof className === "string" ? className : undefined,
+            style: style as Record<string, unknown> | undefined
+          };
+
+          const isLocal = isLocalHost(req.headers.host);
 
           if (isLocal) {
-            const fullPath = path.resolve(process.cwd(), filePath);
-            if (!fullPath.startsWith(process.cwd())) {
-              res.end(JSON.stringify({ success: false, error: "Access denied: Path traversal detected" }));
+            const safe = resolveSafePath(process.cwd(), filePath);
+            if (!safe.ok || !safe.fullPath) {
+              res.end(JSON.stringify({ success: false, error: safe.error }));
               return;
             }
-            const ext = path.extname(fullPath);
-            if (ext !== ".tsx" && ext !== ".jsx" && ext !== ".ts" && ext !== ".js") {
-              res.end(JSON.stringify({ success: false, error: "Access denied: Invalid file extension" }));
+            if (!fs.existsSync(safe.fullPath)) {
+              res.end(JSON.stringify({ success: false, error: "File not found" }));
               return;
             }
 
-            if (fs.existsSync(fullPath)) {
-              this.mutateLocalFile(fullPath, veId, { text, className, style });
-              res.end(JSON.stringify({ success: true, local: true }));
-            } else {
-              res.end(JSON.stringify({ success: false, error: "File not found" }));
+            const before = fs.readFileSync(safe.fullPath, "utf-8");
+            const updated = this.mutateCodeString(before, veId, mutations);
+            if (updated === before) {
+              Metrics.inc("code.mutation.no_match");
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  error: "No matching element found in the file. Reload the page and try again."
+                })
+              );
+              return;
             }
+
+            fs.writeFileSync(safe.fullPath, updated, "utf-8");
+            Metrics.inc("code.mutation.local");
+            console.log(`[VisualEngine] Local code file mutated successfully: ${safe.fullPath}`);
+            res.end(JSON.stringify({ success: true, local: true, fileHash: sha256(updated) }));
           } else {
-            const ok = await OverrideRegistry.registerOverride(
-              veId,
-              filePath,
-              { text, className, style },
-              "draft"
-            );
+            const ok = await OverrideRegistry.registerOverride(veId, filePath, mutations, "draft");
             if (ok) {
+              Metrics.inc("code.mutation.draft");
               res.end(JSON.stringify({ success: true, local: false, status: "draft" }));
             } else {
+              Metrics.inc("code.mutation.failed");
               res.end(JSON.stringify({ success: false, error: "Database save failed" }));
             }
           }
@@ -284,24 +685,21 @@ export class VisualEngineServerCore {
     }
 
     if (req.url === "/api/visualengine/publish" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk: Buffer | string) => (body += chunk.toString()));
-      req.on("end", async () => {
+      onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
         try {
-          const payload = JSON.parse(body);
           const { secretKey } = payload;
 
-          const host = req.headers.host || "localhost:5173";
-          const isValid = await this.validateLicenseOnline(secretKey || "", host);
-          if (!isValid) {
-            res.end(JSON.stringify({ success: false, error: "Access denied" }));
+          const auth = await this.authorizeRequest(req, secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
             return;
           }
 
-          const isLocal = req.headers.host && (req.headers.host.includes("localhost") || req.headers.host.includes("127.0.0.1"));
-
-          const drafts = (await OverrideRegistry.getOverridesByStatus("draft")) as Record<string, any>;
+          const isLocal = isLocalHost(req.headers.host);
+          const drafts = await OverrideRegistry.getOverridesByStatus("draft");
           const draftList = Object.values(drafts);
 
           if (draftList.length === 0) {
@@ -310,48 +708,146 @@ export class VisualEngineServerCore {
           }
 
           if (isLocal) {
-            console.log("[VisualEngine API] Local publish: Promoting drafts to live.");
-          } else {
-            const filesMap: Record<string, typeof draftList> = {};
-            for (const draft of draftList) {
-              filesMap[draft.filePath] = filesMap[draft.filePath] || [];
-              filesMap[draft.filePath].push(draft);
-            }
-
-            for (const [filePath, fileDrafts] of Object.entries(filesMap)) {
-              const resolvedPath = path.resolve(process.cwd(), filePath);
-              if (!resolvedPath.startsWith(process.cwd())) {
-                res.end(JSON.stringify({ success: false, error: "Access denied: Path traversal detected on publish" }));
-                return;
-              }
-              const ext = path.extname(resolvedPath);
-              if (ext !== ".tsx" && ext !== ".jsx" && ext !== ".ts" && ext !== ".js") {
-                res.end(JSON.stringify({ success: false, error: "Access denied: Invalid file extension on publish" }));
-                return;
-              }
-
-              let fileContent = await GitSyncService.getFileContent(filePath);
-              if (fileContent) {
-                for (const draft of fileDrafts) {
-                  fileContent = this.mutateCodeString(fileContent, draft.veId, {
-                    text: draft.text,
-                    className: draft.className,
-                    style: draft.style
-                  });
-                }
-                await GitSyncService.commitFileChange(
-                  filePath,
-                  fileContent,
-                  `VisualEngine: Automated layout publish update [${filePath}]`
-                );
-              } else {
-                console.warn(`[VisualEngine API] Could not retrieve file content from Git: ${filePath}`);
-              }
-            }
+            // Local worktree mode: the drafts are already written to disk.
+            await OverrideRegistry.promoteDrafts();
+            Metrics.inc("publish.local");
+            res.end(
+              JSON.stringify({
+                success: true,
+                local: true,
+                message: "Local publish complete. Drafts promoted to live."
+              })
+            );
+            return;
           }
 
+          const config = loadConfig();
+          const repo = GitSyncService.getRepository();
+          if (!repo) {
+            Metrics.inc("publish.no_git");
+            res.end(
+              JSON.stringify({
+                success: false,
+                error:
+                  "Git is not configured. Set the repository URL and token environment variables, or publish from localhost."
+              })
+            );
+            return;
+          }
+
+          const branchPrefix = config.git?.publishBranchPrefix || "visualengine/publish";
+          const publishBranch = `${branchPrefix}-${Date.now()}`;
+          const baseBranch = repo.baseBranch;
+
+          const filesMap: Record<string, typeof draftList> = {};
+          for (const draft of draftList) {
+            filesMap[draft.filePath] = filesMap[draft.filePath] || [];
+            filesMap[draft.filePath].push(draft);
+          }
+
+          const results: Array<{ filePath: string; ok: boolean; error?: string }> = [];
+
+          for (const [filePath, fileDrafts] of Object.entries(filesMap)) {
+            if (
+              typeof filePath !== "string" ||
+              filePath.length > 500 ||
+              !isSafeRepoPath(filePath)
+            ) {
+              results.push({
+                filePath,
+                ok: false,
+                error: "Access denied: invalid repository path"
+              });
+              continue;
+            }
+
+            const fileContent = await GitSyncService.getFileContent(filePath, baseBranch);
+            if (!fileContent) {
+              results.push({ filePath, ok: false, error: "File not found in the repository" });
+              continue;
+            }
+
+            // Optimistic locking: do not overwrite a file that changed after the draft.
+            const currentHash = sha256(fileContent);
+            const conflict = fileDrafts.find(
+              (draft) => draft.fileHash && draft.fileHash !== currentHash
+            );
+            if (conflict) {
+              Metrics.inc("publish.conflict");
+              results.push({
+                filePath,
+                ok: false,
+                error:
+                  "Conflict: the file changed after this draft was made. Reload and edit again."
+              });
+              continue;
+            }
+
+            let updated = fileContent;
+            for (const draft of fileDrafts) {
+              updated = this.mutateCodeString(updated, draft.veId, {
+                text: draft.text,
+                className: draft.className,
+                style: draft.style
+              });
+            }
+
+            if (updated === fileContent) {
+              results.push({
+                filePath,
+                ok: false,
+                error: "No changes were produced for this file"
+              });
+              continue;
+            }
+
+            const commit = await GitSyncService.commitFileChange(
+              filePath,
+              updated,
+              `VisualEngine: publish visual edit for ${filePath}`,
+              { branch: publishBranch, createBranchFrom: baseBranch }
+            );
+            results.push({ filePath, ok: commit.ok, error: commit.error });
+          }
+
+          const failed = results.filter((result) => !result.ok);
+          if (failed.length > 0) {
+            Metrics.inc("publish.failed");
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: "Publish stopped. Some files failed. No drafts were promoted.",
+                files: results
+              })
+            );
+            return;
+          }
+
+          const pullRequest =
+            config.git?.createPullRequest === false
+              ? null
+              : await GitSyncService.openPullRequest(
+                  publishBranch,
+                  baseBranch,
+                  config.git?.pullRequestTitle || "VisualEngine: visual edits",
+                  `Automated visual edits from VisualEngine.\n\nTenant: ${getTenantId()}\n\nFiles:\n${results
+                    .map((result) => `- ${result.filePath}`)
+                    .join("\n")}`
+                );
+
           await OverrideRegistry.promoteDrafts();
-          res.end(JSON.stringify({ success: true }));
+          Metrics.inc("publish.ok");
+          res.end(
+            JSON.stringify({
+              success: true,
+              branch: publishBranch,
+              pullRequestUrl: pullRequest?.url ?? null,
+              files: results,
+              message: pullRequest
+                ? `Published to branch ${publishBranch} and opened a pull request.`
+                : `Published to branch ${publishBranch}.`
+            })
+          );
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           res.end(JSON.stringify({ success: false, error: errMsg }));
@@ -363,16 +859,22 @@ export class VisualEngineServerCore {
     if (req.url && req.url.startsWith("/api/visualengine/config") && req.method === "GET") {
       const urlObj = new URL(req.url, "http://localhost");
       const secretKey = urlObj.searchParams.get("secretKey") || "";
-      const host = req.headers.host || "localhost:5173";
-      const isValid = await this.validateLicenseOnline(secretKey, host);
-      if (!isValid) {
+      const auth = await this.authorizeRequest(req, secretKey);
+      if (!auth.ok) {
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ success: false, error: "Access denied" }));
+        res.statusCode = 401;
+        res.statusCode = 401;
+        res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
         return true;
       }
       res.setHeader("Content-Type", "application/json");
       if (fs.existsSync(configPath)) {
-        res.end(fs.readFileSync(configPath, "utf-8"));
+        try {
+          const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+          res.end(JSON.stringify(redactSecrets(parsed)));
+        } catch {
+          res.end(JSON.stringify({ scale: "small" }));
+        }
       } else {
         res.end(JSON.stringify({ scale: "small" }));
       }
@@ -382,15 +884,17 @@ export class VisualEngineServerCore {
     if (req.url && req.url.startsWith("/api/visualengine/db") && req.method === "GET") {
       const urlObj = new URL(req.url, "http://localhost");
       const secretKey = urlObj.searchParams.get("secretKey") || "";
-      const host = req.headers.host || "localhost:5173";
-      const isValid = await this.validateLicenseOnline(secretKey, host);
-      if (!isValid) {
+      const auth = await this.authorizeRequest(req, secretKey);
+      if (!auth.ok) {
         res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ success: false, error: "Access denied" }));
+        res.statusCode = 401;
+        res.statusCode = 401;
+        res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
         return true;
       }
       res.setHeader("Content-Type", "application/json");
       const pool = await this.getDbPool();
+      const { settingsId, userId } = getRecordIds();
       let overrides = {};
       try {
         overrides = await OverrideRegistry.getOverridesByStatus("live");
@@ -400,8 +904,13 @@ export class VisualEngineServerCore {
 
       if (pool) {
         try {
-          const settingsRes = await pool.query("SELECT bannerText FROM settings WHERE id = 'rec_settings_01'");
-          const userRes = await pool.query('SELECT username, "IsPremium", role FROM "user" WHERE id = \'rec_user_98213\'');
+          const settingsRes = await pool.query("SELECT bannerText FROM settings WHERE id = $1", [
+            settingsId
+          ]);
+          const userRes = await pool.query(
+            'SELECT username, "IsPremium", role FROM "user" WHERE id = $1',
+            [userId]
+          );
           res.end(
             JSON.stringify({
               user: userRes.rows[0] || { username: "nilay_mathur", IsPremium: false, role: "User" },
@@ -413,69 +922,197 @@ export class VisualEngineServerCore {
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           console.error("[VisualEngine API] Read DB failed:", errMsg);
+          Metrics.inc("db.read_failed");
           res.statusCode = 500;
-          res.end(JSON.stringify({ error: "Database query failed", details: errMsg }));
+          // The database message can name tables and columns, so it stays in the log.
+          res.end(JSON.stringify({ success: false, error: "Database query failed" }));
           return true;
         }
       } else {
-        res.statusCode = 500;
-        res.end(JSON.stringify({ error: "Database pool not initialized" }));
+        // No database configured (local development without Postgres): serve demo defaults
+        res.end(
+          JSON.stringify({
+            user: { username: "nilay_mathur", IsPremium: false, role: "User" },
+            settings: { bannerText: "Welcome to visualengine-demo" },
+            overrides,
+            source: "memory"
+          })
+        );
         return true;
       }
     }
 
     if (req.url === "/api/visualengine/save" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk: Buffer | string) => {
-        body += chunk.toString();
-      });
-      req.on("end", async () => {
+      onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
         try {
-          const payload = JSON.parse(body);
-          const { db, secretKey } = payload;
-          const host = req.headers.host || "localhost:5173";
-          const isValid = await this.validateLicenseOnline(secretKey || "", host);
-          if (!isValid) {
-            res.end(JSON.stringify({ success: false, error: "Access denied" }));
+          const { db, mutations, secretKey, idempotencyKey, pageUrl } = payload;
+
+          const auth = await this.authorizeRequest(req, secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
             return;
           }
 
-          if (db) {
-            const pool = await this.getDbPool();
-            if (pool) {
-              try {
-                await pool.query("UPDATE settings SET bannerText = $1 WHERE id = 'rec_settings_01'", [db.settings.bannerText]);
-                await pool.query('UPDATE "user" SET username = $1, "IsPremium" = $2, role = $3 WHERE id = \'rec_user_98213\'', [
-                  db.user.username,
-                  db.user.IsPremium,
-                  db.user.role
-                ]);
-              } catch (err: unknown) {
-                const errMsg = err instanceof Error ? err.message : String(err);
-                res.end(JSON.stringify({ success: false, error: errMsg }));
-                return;
-              }
-            } else {
-              res.end(JSON.stringify({ success: false, error: "Database connection failed" }));
+          // A retry with the same key returns the first result instead of writing twice.
+          const replayKey =
+            typeof idempotencyKey === "string" &&
+            idempotencyKey.length >= 8 &&
+            idempotencyKey.length <= 200
+              ? `save:${getTenantId()}:${idempotencyKey}`
+              : null;
+
+          if (replayKey) {
+            const previous = this.idempotency.get<Record<string, unknown>>(replayKey);
+            if (previous) {
+              Metrics.inc("save.idempotent_replay");
+              res.end(JSON.stringify({ ...previous, replayed: true }));
               return;
             }
+          }
 
-            const redisUrl = process.env.REDIS_URL;
-            if (redisUrl && ioredis) {
-              try {
-                if (!this.redisClient) {
-                  this.redisClient = new ioredis(redisUrl, { connectTimeout: 1000, maxRetriesPerRequest: 1 });
+          const respond = (output: Record<string, unknown>) => {
+            if (replayKey) this.idempotency.set(replayKey, output);
+            res.end(JSON.stringify(output));
+          };
+
+          const { settingsId, userId } = getRecordIds();
+          const pool = await this.getDbPool();
+
+          // Only plain values may reach a column. Any other shape is refused here.
+          const cleanDb: Record<string, Record<string, unknown>> = {};
+          if (db && typeof db === "object" && !Array.isArray(db)) {
+            for (const [tableName, row] of Object.entries(db as Record<string, unknown>)) {
+              if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+              const cleanRow: Record<string, unknown> = {};
+              for (const [columnName, value] of Object.entries(row as Record<string, unknown>)) {
+                const clean = sanitizeDbValue(value);
+                if (!clean.ok) {
+                  respond({
+                    success: false,
+                    error: `Invalid value for ${tableName}.${columnName}: ${clean.error}`
+                  });
+                  return;
                 }
-                await this.redisClient!.del("settings:details:rec_settings_01");
-                await this.redisClient!.del("user:details:rec_user_98213");
-              } catch (err: unknown) {
-                const errMsg = err instanceof Error ? err.message : String(err);
-                console.warn("[VisualEngine API] Redis invalidation skipped:", errMsg);
+                cleanRow[columnName] = clean.value;
               }
+              cleanDb[tableName] = cleanRow;
             }
           }
-          res.end(JSON.stringify({ success: true }));
+
+          // Build one batch of writes, then send them in a single transaction.
+          const statements: Array<{ text: string; values: unknown[] }> = [];
+
+          if (cleanDb.settings) {
+            statements.push({
+              text: "UPDATE settings SET bannerText = $1 WHERE id = $2",
+              values: [cleanDb.settings.bannerText, settingsId]
+            });
+          }
+          if (cleanDb.user) {
+            statements.push({
+              text: 'UPDATE "user" SET username = $1, "IsPremium" = $2, role = $3 WHERE id = $4',
+              values: [cleanDb.user.username, cleanDb.user.IsPremium, cleanDb.user.role, userId]
+            });
+          }
+
+          if (Array.isArray(mutations)) {
+            for (const mutation of mutations) {
+              const { table, column, recordId, value } = (mutation || {}) as Record<string, any>;
+              const cleanValue = sanitizeDbValue(value);
+              if (!cleanValue.ok) {
+                respond({ success: false, error: `Invalid value: ${cleanValue.error}` });
+                return;
+              }
+              if (
+                typeof table !== "string" ||
+                typeof column !== "string" ||
+                !SQL_IDENTIFIER.test(table) ||
+                !SQL_IDENTIFIER.test(column)
+              ) {
+                respond({ success: false, error: "Invalid table or column name" });
+                return;
+              }
+              // A record id is a short string. A wrong type falls back to the bound row.
+              const safeRecordId =
+                typeof recordId === "string" && recordId.length > 0 && recordId.length <= 200
+                  ? recordId
+                  : table === "settings"
+                    ? settingsId
+                    : userId;
+              statements.push({
+                text: `UPDATE ${quoteIdent(table)} SET ${quoteIdent(column)} = $1 WHERE id = $2`,
+                values: [cleanValue.value, safeRecordId]
+              });
+            }
+          }
+
+          if (statements.length === 0) {
+            respond({ success: true, persisted: false, message: "Nothing to save" });
+            return;
+          }
+
+          if (!pool) {
+            // No database configured (local development): keep the edit in session memory.
+            console.warn(
+              "[VisualEngine API] DATABASE_URL is not configured. Saved values stay in memory for this session."
+            );
+            respond({ success: true, persisted: false, tenantId: getTenantId() });
+            return;
+          }
+
+          let client: any = null;
+          try {
+            if (typeof (pool as any).connect === "function") {
+              client = await (pool as any).connect();
+              await client.query("BEGIN");
+              for (const statement of statements) {
+                await client.query(statement.text, statement.values);
+              }
+              await client.query("COMMIT");
+              client.release?.();
+              client = null;
+            } else {
+              for (const statement of statements) {
+                await pool.query(statement.text, statement.values);
+              }
+            }
+          } catch (err: unknown) {
+            if (client) {
+              try {
+                await client.query("ROLLBACK");
+              } catch {}
+              try {
+                client.release?.();
+              } catch {}
+            }
+            Metrics.inc("save.failed");
+            const errMsg = err instanceof Error ? err.message : String(err);
+            respond({ success: false, error: errMsg });
+            return;
+          }
+
+          // Real cache eviction: Redis keys and the CDN route.
+          await CacheInvalidationService.invalidateCache({
+            table: "settings",
+            recordId: settingsId,
+            pageUrl
+          });
+          await CacheInvalidationService.invalidateCache({
+            table: "user",
+            recordId: userId,
+            pageUrl
+          });
+
+          Metrics.inc("save.ok");
+          respond({
+            success: true,
+            persisted: true,
+            tenantId: getTenantId(),
+            statements: statements.length
+          });
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           res.end(JSON.stringify({ success: false, error: errMsg }));
@@ -494,6 +1131,7 @@ const docsHtml = `<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VisualEngine Documentation - Developer Portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='ve-bg' x1='0' y1='0' x2='32' y2='32' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0' stop-color='%23863bff'/%3E%3Cstop offset='1' stop-color='%234f46e5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23ve-bg)'/%3E%3Cpath d='M8 9 L16 23 L24 9' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='16' cy='23' r='2.5' fill='%2322d3ee'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
@@ -783,8 +1421,18 @@ const docsHtml = `<!DOCTYPE html>
   <div class="sidebar">
     <div>
       <div class="header-logo">
-        <span style="font-size: 20px; color: var(--accent); font-weight: bold;">VE</span>
-        <div class="header-title">VisualEngine Studio</div>
+        <svg xmlns="http://www.w3.org/2000/svg" width="160" height="29" viewBox="0 0 220 40" fill="none" aria-label="VisualEngine logo">
+          <defs>
+            <linearGradient id="ve-docs-bg" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#863bff"/>
+              <stop offset="1" stop-color="#4f46e5"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="40" height="40" rx="10" fill="url(#ve-docs-bg)"/>
+          <path d="M10 11 L20 29 L30 11" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <circle cx="20" cy="29" r="3" fill="#22d3ee"/>
+          <text x="52" y="27" font-family="Outfit, Inter, system-ui, sans-serif" font-size="22" font-weight="800" fill="#f8fafc">VisualEngine</text>
+        </svg>
       </div>
       <div style="padding-left: 0px; margin-top: 8px; margin-bottom: 16px;">
         <span class="header-badge">v1.0.0 docs</span>
@@ -856,7 +1504,7 @@ const docsHtml = `<!DOCTYPE html>
       <h2>1. Add Monorepo Workspace Dependencies</h2>
       <div class="code-container">
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
-        <pre><code>pnpm add @visualengine/core @visualengine/sdk-runtime</code></pre>
+        <pre><code>pnpm add visual-engine</code></pre>
       </div>
 
       <h2>2. Add Vite Plugin (\`vite.config.ts\`)</h2>
@@ -865,7 +1513,7 @@ const docsHtml = `<!DOCTYPE html>
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
         <pre><code>import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { visualEnginePlugin } from "@visualengine/provider-react";
+import { visualEnginePlugin } from "visual-engine/config";
 
 export default defineConfig({
   plugins: [
@@ -879,11 +1527,11 @@ export default defineConfig({
       <div class="code-container">
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
         <pre><code>// src/main.tsx
-import { bootstrapVisualEngine } from "@visualengine/sdk-runtime";
+import { bootstrapVisualEngine } from "visual-engine";
 bootstrapVisualEngine(); // Initialized before react renders
 
 // src/App.tsx
-import { VisualEngine } from "@visualengine/core";
+import { VisualEngine } from "visual-engine";
 
 export default function App() {
   return (

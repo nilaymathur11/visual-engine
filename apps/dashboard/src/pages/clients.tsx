@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import Head from "next/head";
 import { useRouter } from "next/router";
 import { getClientProfiles } from "../lib/licensing";
 
@@ -75,12 +76,18 @@ export default function ClientsPage({ clients }: ClientPageProps) {
 
   return (
     <div style={{ padding: "40px", fontFamily: "system-ui, -apple-system, sans-serif", backgroundColor: "#0f172a", color: "#f8fafc", minHeight: "100vh" }}>
+      <Head>
+        <title>VisualEngine Registry — Admin Dashboard</title>
+      </Head>
       <header style={{ marginBottom: "40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <h1 style={{ fontSize: "32px", fontWeight: "800", background: "linear-gradient(to right, #38bdf8, #818cf8)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
-            VisualEngine Registry
-          </h1>
-          <p style={{ color: "#64748b", marginTop: "4px" }}>Admin portal to manage clients, licenses, and domain whitelists.</p>
+          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+            <img src="/favicon.svg" alt="VisualEngine" width={36} height={36} />
+            <h1 style={{ fontSize: "32px", fontWeight: "800", margin: 0, color: "#f8fafc" }}>
+              VisualEngine Registry
+            </h1>
+          </div>
+          <p style={{ color: "#64748b", marginTop: "6px" }}>Admin portal to manage clients, licenses, and domain whitelists.</p>
         </div>
       </header>
 

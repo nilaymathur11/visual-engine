@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import {
   ChevronDown,
@@ -14,19 +14,146 @@ import {
 } from "lucide-react";
 
 export function AkgTreeVisualizer() {
-  const { graphNodes, selectedNodeId, setSelectedNodeId } = useVisualEngine();
+  const {
+    graphNodes,
+    graphEdges,
+    selectedNodeId,
+    setSelectedNodeId,
+    setIntersectedNodes,
+    setShowAiPopup,
+    draftDb
+  } = useVisualEngine();
+
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Collapsible Tree state
   const [expandedPaths, setExpandedPaths] = useState<Record<string, boolean>>({
     frontend: true,
     db: true
   });
+  const [expandedNodeIds, setExpandedNodeIds] = useState<Record<string, boolean>>({});
 
   const toggleExpanded = (path: string) => {
     setExpandedPaths((prev) => ({
       ...prev,
       [path]: !prev[path]
     }));
+  };
+
+  const handleNodeClick = (node: any) => {
+    setSelectedNodeId(node.id);
+    setExpandedNodeIds((prev) => ({
+      ...prev,
+      [node.id]: !prev[node.id]
+    }));
+
+    let targetVeId: string | undefined = node.properties?.veId;
+    if (!targetVeId && node.type === "DatabaseColumn") {
+      const bindEdge = graphEdges.find((e) => e.type === "BINDS_TO" && e.to === node.id);
+      if (bindEdge) {
+        const boundNode = graphNodes.find((n) => n.id === bindEdge.from);
+        targetVeId = boundNode?.properties?.veId;
+      }
+    }
+
+    if (targetVeId) {
+      setIntersectedNodes([targetVeId]);
+      setShowAiPopup(false);
+      if (typeof document !== "undefined") {
+        const domEl = document.querySelector(
+          `[data-ve-id="${CSS.escape(targetVeId)}"]`
+        ) as HTMLElement | null;
+        domEl?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      }
+    }
+
+    rowRefs.current[node.id]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const renderNodeDetails = (node: any) => {
+    const props = node.properties || {};
+    const veId = props.veId || node.id;
+    let liveText = props.textContent || "";
+    if (props.dbTable && props.dbColumn && draftDb?.[props.dbTable]?.[props.dbColumn] !== undefined) {
+      liveText = String(draftDb[props.dbTable][props.dbColumn]);
+    } else if (typeof document !== "undefined" && props.veId) {
+      const domEl = document.querySelector(`[data-ve-id="${CSS.escape(props.veId)}"]`) as HTMLElement | null;
+      if (domEl && domEl.innerText) {
+        liveText = domEl.innerText.trim();
+      }
+    }
+
+    const relatedEdges = graphEdges.filter((e) => e.from === node.id || e.to === node.id);
+
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          marginLeft: node.type === "JSXNode" ? "28px" : "18px",
+          marginTop: "4px",
+          marginBottom: "6px",
+          padding: "8px 10px",
+          backgroundColor: "rgba(255, 255, 255, 0.03)",
+          border: "1px solid hsl(var(--border))",
+          borderRadius: "6px",
+          fontSize: "11px",
+          color: "#cbd5e1",
+          display: "flex",
+          flexDirection: "column",
+          gap: "4px",
+          fontFamily: "var(--font-mono, monospace)"
+        }}
+      >
+        <div>
+          <span style={{ color: "#71717a" }}>Type: </span>
+          <span style={{ color: "#22d3ee" }}>{node.type}</span>
+          {props.tagName && <span style={{ color: "#a1a1aa" }}> (&lt;{props.tagName}&gt;)</span>}
+        </div>
+        {liveText && (
+          <div style={{ wordBreak: "break-word" }}>
+            <span style={{ color: "#71717a" }}>Text: </span>
+            <span style={{ color: "#f8fafc" }}>"{liveText.length > 140 ? `${liveText.slice(0, 140)}…` : liveText}"</span>
+          </div>
+        )}
+        {props.filePath && (
+          <div style={{ wordBreak: "break-all" }}>
+            <span style={{ color: "#71717a" }}>File: </span>
+            <span>{props.filePath}</span>
+          </div>
+        )}
+        {props.dbTable && props.dbColumn && (
+          <div>
+            <span style={{ color: "#71717a" }}>DB Binding: </span>
+            <span style={{ color: "#4ade80" }}>{props.dbTable}.{props.dbColumn}</span>
+          </div>
+        )}
+        <div style={{ wordBreak: "break-all" }}>
+          <span style={{ color: "#71717a" }}>ID: </span>
+          <span style={{ color: "#94a3b8" }}>{veId}</span>
+        </div>
+        {(props.isSensitive || props.isLocked) && (
+          <div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
+            {props.isSensitive && (
+              <span style={{ color: "#fca5a5", background: "rgba(239,68,68,0.15)", padding: "1px 6px", borderRadius: "4px" }}>
+                Sensitive
+              </span>
+            )}
+            {props.isLocked && (
+              <span style={{ color: "#fde047", background: "rgba(234,179,8,0.15)", padding: "1px 6px", borderRadius: "4px" }}>
+                Locked
+              </span>
+            )}
+          </div>
+        )}
+        {relatedEdges.length > 0 && (
+          <div style={{ marginTop: "2px", color: "#94a3b8" }}>
+            <span style={{ color: "#71717a" }}>Edges ({relatedEdges.length}): </span>
+            {relatedEdges.slice(0, 4).map((e) => e.type).join(", ")}
+            {relatedEdges.length > 4 ? ` +${relatedEdges.length - 4} more` : ""}
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Auto-expand folder when a node is selected
@@ -47,6 +174,12 @@ export function AkgTreeVisualizer() {
     } else if (node.type === "DatabaseColumn") {
       setExpandedPaths((prev) => ({ ...prev, db: true }));
     }
+    setExpandedNodeIds((prev) => (prev[node.id] ? prev : { ...prev, [node.id]: true }));
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        rowRefs.current[node.id]?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+      }, 80);
+    });
   }, [selectedNodeId, graphNodes]);
 
   return (
@@ -105,33 +238,46 @@ export function AkgTreeVisualizer() {
                 )
                 .map((node) => {
                   const isSelected = selectedNodeId === node.id || selectedNodeId === node.properties?.veId;
+                  const isNodeExpanded = !!expandedNodeIds[node.id];
                   return (
-                    <div
-                      key={node.id}
-                      onClick={() => setSelectedNodeId(node.id)}
-                      className={`tree-row ${isSelected ? "selected" : ""}`}
-                      style={{ paddingLeft: node.type === "JSXNode" ? "16px" : "4px" }}
-                    >
-                      <span className="tree-icon" style={{ display: "inline-flex", alignItems: "center", marginRight: "6px" }}>
-                        {node.type === "Route" ? (
-                          <Globe size={13} style={{ color: "#22d3ee" }} />
-                        ) : node.type === "Page" ? (
-                          <FileText size={13} style={{ color: "#60a5fa" }} />
-                        ) : node.type === "Component" ? (
-                          <Component size={13} style={{ color: "#c084fc" }} />
-                        ) : (
-                          <FileCode size={13} style={{ color: "#fbbf24" }} />
-                        )}
-                      </span>
-                      <span className="tree-row-content">
-                        {node.type === "Route"
-                          ? `Route: ${node.properties.pathPattern}`
-                          : node.type === "Page"
-                            ? `Page: ${node.properties.filePath}`
-                            : node.type === "Component"
-                              ? `Component: ${node.properties.name}`
-                              : `${node.properties.tagName} (${node.properties.veId.split(":").pop()})`}
-                      </span>
+                    <div key={node.id} ref={(el) => { rowRefs.current[node.id] = el; }}>
+                      <div
+                        onClick={() => handleNodeClick(node)}
+                        className={`tree-row ${isSelected ? "selected" : ""}`}
+                        style={{ paddingLeft: node.type === "JSXNode" ? "16px" : "4px", display: "flex", alignItems: "center" }}
+                      >
+                        <ChevronDown
+                          size={11}
+                          style={{
+                            transform: isNodeExpanded ? "rotate(0deg)" : "rotate(-90deg)",
+                            transition: "transform 0.15s",
+                            color: "hsl(var(--text-muted))",
+                            marginRight: "4px",
+                            flexShrink: 0
+                          }}
+                        />
+                        <span className="tree-icon" style={{ display: "inline-flex", alignItems: "center", marginRight: "6px" }}>
+                          {node.type === "Route" ? (
+                            <Globe size={13} style={{ color: "#22d3ee" }} />
+                          ) : node.type === "Page" ? (
+                            <FileText size={13} style={{ color: "#60a5fa" }} />
+                          ) : node.type === "Component" ? (
+                            <Component size={13} style={{ color: "#c084fc" }} />
+                          ) : (
+                            <FileCode size={13} style={{ color: "#fbbf24" }} />
+                          )}
+                        </span>
+                        <span className="tree-row-content">
+                          {node.type === "Route"
+                            ? `Route: ${node.properties.pathPattern}`
+                            : node.type === "Page"
+                              ? `Page: ${node.properties.filePath}`
+                              : node.type === "Component"
+                                ? `Component: ${node.properties.name}`
+                                : `${node.properties.tagName} (${node.properties.veId.split(":").pop()})`}
+                        </span>
+                      </div>
+                      {isNodeExpanded && renderNodeDetails(node)}
                     </div>
                   );
                 })}
@@ -174,19 +320,33 @@ export function AkgTreeVisualizer() {
                 .filter((n) => n.type === "DatabaseColumn")
                 .map((node) => {
                   const isSelected = selectedNodeId === node.id || selectedNodeId === node.properties?.veId;
+                  const isNodeExpanded = !!expandedNodeIds[node.id];
                   return (
-                    <div
-                      key={node.id}
-                      onClick={() => setSelectedNodeId(node.id)}
-                      className={`tree-row ${isSelected ? "selected" : ""}`}
-                    >
-                      <span className="tree-icon" style={{ display: "inline-flex", alignItems: "center", marginRight: "6px" }}>
-                        <Key size={13} style={{ color: "hsl(var(--accent-green))" }} />
-                      </span>
-                      <span className="tree-row-content">
-                        {node.properties.dbTable}.{node.properties.dbColumn}{" "}
-                        {node.properties.isSensitive && <Lock size={11} style={{ color: "hsl(var(--accent-red))", marginLeft: "4px" }} />}
-                      </span>
+                    <div key={node.id} ref={(el) => { rowRefs.current[node.id] = el; }}>
+                      <div
+                        onClick={() => handleNodeClick(node)}
+                        className={`tree-row ${isSelected ? "selected" : ""}`}
+                        style={{ display: "flex", alignItems: "center" }}
+                      >
+                        <ChevronDown
+                          size={11}
+                          style={{
+                            transform: isNodeExpanded ? "rotate(0deg)" : "rotate(-90deg)",
+                            transition: "transform 0.15s",
+                            color: "hsl(var(--text-muted))",
+                            marginRight: "4px",
+                            flexShrink: 0
+                          }}
+                        />
+                        <span className="tree-icon" style={{ display: "inline-flex", alignItems: "center", marginRight: "6px" }}>
+                          <Key size={13} style={{ color: "hsl(var(--accent-green))" }} />
+                        </span>
+                        <span className="tree-row-content">
+                          {node.properties.dbTable}.{node.properties.dbColumn}{" "}
+                          {node.properties.isSensitive && <Lock size={11} style={{ color: "hsl(var(--accent-red))", marginLeft: "4px" }} />}
+                        </span>
+                      </div>
+                      {isNodeExpanded && renderNodeDetails(node)}
                     </div>
                   );
                 })}

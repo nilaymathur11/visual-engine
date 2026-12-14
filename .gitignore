@@ -12,6 +12,7 @@ out/
 .temp/
 .docusaurus/
 .cache/
+.freebuff
 
 # Debug and log files
 npm-debug.log*

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CommandHistoryManager, applyPatches } from "./history";
-import { SecureChannel } from "./channel";
+import { isAllowedOrigin, SecureChannel } from "./channel";
 
 describe("CommandHistoryManager & applyPatches", () => {
   it("should push, undo, and redo patches correctly", () => {
@@ -52,6 +52,33 @@ describe("CommandHistoryManager & applyPatches", () => {
   });
 });
 
+describe("isAllowedOrigin", () => {
+  const allowed = ["https://app.example.com"];
+
+  it("accepts an exact allowed origin", () => {
+    expect(isAllowedOrigin("https://app.example.com", allowed)).toBe(true);
+  });
+
+  it("accepts a localhost origin with any port", () => {
+    expect(isAllowedOrigin("http://localhost:5173", allowed)).toBe(true);
+    expect(isAllowedOrigin("http://127.0.0.1:3000", allowed)).toBe(true);
+  });
+
+  it("rejects a lookalike host that contains localhost", () => {
+    expect(isAllowedOrigin("https://evil-localhost.com", allowed)).toBe(false);
+  });
+
+  it("rejects a lookalike host that contains visualengine", () => {
+    expect(isAllowedOrigin("https://visualengine.evil.com", allowed)).toBe(false);
+  });
+
+  it("rejects a bad or empty origin", () => {
+    expect(isAllowedOrigin("", allowed)).toBe(false);
+    expect(isAllowedOrigin("not a url", allowed)).toBe(false);
+    expect(isAllowedOrigin("file:///etc/passwd", allowed)).toBe(false);
+  });
+});
+
 describe("SecureChannel key validation", () => {
   let channel: SecureChannel;
   let handshakeSuccess: any;
@@ -86,9 +113,12 @@ describe("SecureChannel key validation", () => {
     });
 
     // Mock global fetch for licensing validation
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      json: vi.fn().mockResolvedValue({ valid: true })
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        json: vi.fn().mockResolvedValue({ valid: true })
+      })
+    );
   });
 
   it("should validate the correct API key", async () => {
@@ -98,7 +128,7 @@ describe("SecureChannel key validation", () => {
     });
 
     channel.init();
-    
+
     // Flush microtasks
     await new Promise((resolve) => setTimeout(resolve, 10));
 

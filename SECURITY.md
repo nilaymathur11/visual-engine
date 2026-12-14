@@ -12,7 +12,7 @@ When reporting a vulnerability, please include:
 
 - A clear description of the vulnerability and its potential impact
 - Step-by-step instructions to reproduce the issue (or a minimal proof-of-concept)
-- Affected package(s) or app(s) (e.g., `@visualengine/sdk-runtime`, `@visualengine/core`)
+- Affected package(s) or app(s) (e.g., `visual-engine`, or an internal package such as `@visualengine/core`)
 - Any suggested remediation, if known
 
 We aim to acknowledge reports within **48 hours** and provide a timeline for investigation and patching.

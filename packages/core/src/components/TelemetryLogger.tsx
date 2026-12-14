@@ -1,25 +1,28 @@
 import React from "react";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import { Terminal } from "lucide-react";
+import { useViewport } from "../hooks/useViewport";
 
 export function TelemetryLogger() {
   const { editLogs } = useVisualEngine();
+  const { isMobile } = useViewport();
 
   return (
     <footer
       style={{
-        height: "160px",
+        height: isMobile ? "104px" : "160px",
+        flexShrink: 0,
         borderTop: "1px solid hsl(var(--border))",
         background: "var(--tg-header-bg, #0a0a0c)",
         display: "flex",
         flexDirection: "column",
-        padding: "12px 24px",
+        padding: isMobile ? "8px 10px" : "12px 24px",
         overflow: "hidden"
       }}
     >
-      <h4
-        style={{
-          fontSize: "12px",
+              <h4
+          style={{
+            fontSize: isMobile ? "10px" : "12px",
           color: "hsl(var(--text-muted))",
           textTransform: "uppercase",
           letterSpacing: "0.05em",

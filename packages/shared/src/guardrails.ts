@@ -1,4 +1,4 @@
-import { UserContext, ValidationResult, MinimalGraphNode, MinimalGraphEdge } from "@visualengine/types";
+import type { UserContext, ValidationResult, MinimalGraphNode, MinimalGraphEdge } from "@visualengine/types";
 
 export class VisualEngineGuardrails {
   private static blacklistedKeywords = /password|secret|apiKey|token|ssn|hash|creditcard/i;

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "echo 'Building docs skeleton...'"
+    "build": "mkdir -p dist && cp index.md dist/index.md"
   },
   "devDependencies": {
     "typescript": "^5.4.5"

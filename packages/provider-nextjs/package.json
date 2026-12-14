@@ -1,6 +1,16 @@
 {
+  "private": true,
   "name": "@visualengine/provider-nextjs",
   "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nilaymathur11/visual-engine.git",
+    "directory": "packages/provider-nextjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
@@ -18,5 +28,8 @@
     "@visualengine/eslint-config": "workspace:*",
     "typescript": "^5.4.5",
     "vitest": "^1.6.0"
-  }
+  },
+  "files": [
+    "dist"
+  ]
 }

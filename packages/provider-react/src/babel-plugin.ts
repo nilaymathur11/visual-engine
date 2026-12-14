@@ -17,8 +17,30 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
           tagName = tagNameNode.property.name;
         }
         
+        // A wrapper span is not valid inside tables, selects and similar parents,
+        // so leave those components untagged.
+        const parentNameNode = t.isJSXElement(jsxElementPath.parent)
+          ? jsxElementPath.parent.openingElement.name
+          : null;
+        const parentTagName =
+          parentNameNode && t.isJSXIdentifier(parentNameNode) ? parentNameNode.name : "";
+        const invalidWrapperParent = [
+          "table",
+          "tbody",
+          "thead",
+          "tfoot",
+          "tr",
+          "select",
+          "optgroup"
+        ].includes(parentTagName.toLowerCase());
+
         // Check if it's an uppercase React component or Icon
-        if (/^[A-Z]/.test(tagName) && tagName !== "Fragment" && !tagName.startsWith("React.")) {
+        if (
+          /^[A-Z]/.test(tagName) &&
+          tagName !== "Fragment" &&
+          !tagName.startsWith("React.") &&
+          !invalidWrapperParent
+        ) {
           // Check if already wrapped
           if (
             jsxElementPath.parentPath.isJSXElement() &&
@@ -157,6 +179,8 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const scanForDbBindings = (node: any) => {
           if (!node || typeof node !== "object") return;
+          // Do not recurse into nested JSXElements; child elements own their own bindings
+          if (t.isJSXElement(node)) return;
           if (t.isMemberExpression(node)) {
             if (
               t.isMemberExpression(node.object) &&
@@ -184,8 +208,19 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
           }
         };
 
-        // Scan the parent JSXElement (covering both attributes and children)
-        scanForDbBindings(jsxPath.parent);
+        // Scan only this element's attributes and direct non-JSX children
+        for (const attr of jsxPath.node.attributes) {
+          scanForDbBindings(attr);
+          if (dbTable) break;
+        }
+        if (!dbTable && t.isJSXElement(jsxPath.parent)) {
+          for (const child of jsxPath.parent.children) {
+            if (!t.isJSXElement(child)) {
+              scanForDbBindings(child);
+              if (dbTable) break;
+            }
+          }
+        }
 
         // 1. Build properties list for defaultProps object
         const propsProperties: t.ObjectProperty[] = [];

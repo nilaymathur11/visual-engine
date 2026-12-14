@@ -1,128 +1,259 @@
 import { getSecret, loadConfig } from "../config/config";
 
+export interface GitRepository {
+  owner: string;
+  repo: string;
+  token: string;
+  baseBranch: string;
+}
+
+export interface GitResult {
+  ok: boolean;
+  error?: string;
+}
+
+const RETRY_STATUSES = [429, 500, 502, 503, 504];
+const MAX_ATTEMPTS = 3;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class GitSyncService {
-  public static async commitFileChange(
-    filePath: string,
-    newContent: string,
-    commitMessage: string
-  ): Promise<boolean> {
+  /**
+   * Reads the GitHub repository settings from the config and the environment.
+   */
+  public static getRepository(): GitRepository | null {
     const config = loadConfig();
-    if (!config.git) {
-      console.warn("[GitSync] Git configuration is missing. Skipping commit.");
-      return false;
-    }
+    if (!config.git || config.git.provider !== "github") return null;
 
-    const { provider, repoUrlEnvVar, branch = "main", tokenEnvVar } = config.git;
-    if (!repoUrlEnvVar || !tokenEnvVar) {
-      console.warn("[GitSync] Git environment variable configs are missing. Skipping commit.");
-      return false;
-    }
-
-    const repoUrl = repoUrlEnvVar ? getSecret(repoUrlEnvVar) : undefined;
-    const token = tokenEnvVar ? getSecret(tokenEnvVar) : undefined;
-
-    if (!repoUrl || !token) {
-      console.warn("[GitSync] Git credentials or repository URL not found in environment. Skipping commit.");
-      return false;
-    }
-
-    if (provider === "github") {
-      try {
-        const match = repoUrl.match(/github\.com[\/|:]([^\/]+)\/([^\/\.]+)/);
-        if (!match) {
-          console.warn("[GitSync] Invalid GitHub repository URL format.");
-          return false;
-        }
-        const owner = match[1];
-        const repo = match[2];
-
-        // 1. Fetch file's current SHA blob from GitHub
-        const fetchUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`;
-        const getRes = await fetch(fetchUrl, {
-          headers: {
-            Authorization: `token ${token}`,
-            Accept: "application/vnd.github.v3+json"
-          }
-        });
-
-        let sha: string | undefined;
-        if (getRes.status === 200) {
-          const fileData: any = await getRes.json();
-          sha = fileData.sha;
-        }
-
-        // 2. Put updated base64 encoded content
-        const updateUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}`;
-        const base64Content = Buffer.from(newContent, "utf-8").toString("base64");
-
-        const putRes = await fetch(updateUrl, {
-          method: "PUT",
-          headers: {
-            Authorization: `token ${token}`,
-            Accept: "application/vnd.github.v3+json",
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            message: commitMessage,
-            content: base64Content,
-            sha,
-            branch
-          })
-        });
-
-        if (putRes.status === 200 || putRes.status === 201) {
-          console.log(`[GitSync] Committed file change successfully to ${owner}/${repo} [${branch}]: ${filePath}`);
-          return true;
-        } else {
-          const errData = await putRes.text();
-          console.error(`[GitSync] GitHub commit failed with status ${putRes.status}: ${errData}`);
-          return false;
-        }
-      } catch (err: any) {
-        console.error("[GitSync] GitHub API request error:", err.message);
-        return false;
-      }
-    } else {
-      console.warn(`[GitSync] Git provider ${provider} is not currently supported.`);
-      return false;
-    }
-  }
-
-  public static async getFileContent(filePath: string): Promise<string | null> {
-    const config = loadConfig();
-    if (!config.git) return null;
-    const { provider, repoUrlEnvVar, branch = "main", tokenEnvVar } = config.git;
+    const { repoUrlEnvVar, tokenEnvVar, branch = "main" } = config.git;
     if (!repoUrlEnvVar || !tokenEnvVar) return null;
 
     const repoUrl = getSecret(repoUrlEnvVar);
     const token = getSecret(tokenEnvVar);
     if (!repoUrl || !token) return null;
 
-    if (provider === "github") {
-      try {
-        const match = repoUrl.match(/github\.com[\/|:]([^\/]+)\/([^\/\.]+)/);
-        if (!match) return null;
-        const owner = match[1];
-        const repo = match[2];
+    const match = repoUrl.match(/github\.com[/:]([^/]+)\/([^/.]+)/);
+    if (!match) return null;
 
-        const fetchUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`;
-        const getRes = await fetch(fetchUrl, {
+    return { owner: match[1], repo: match[2], token, baseBranch: branch };
+  }
+
+  /**
+   * Fetch with retry and exponential backoff. Git hosting limits requests,
+   * so a single failure must not lose a publish.
+   */
+  private static async request(
+    url: string,
+    init: RequestInit,
+    repo: GitRepository,
+    attempts = MAX_ATTEMPTS
+  ): Promise<Response> {
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        const response = await fetch(url, {
+          ...init,
           headers: {
-            Authorization: `token ${token}`,
-            Accept: "application/vnd.github.v3+json"
+            Authorization: `token ${repo.token}`,
+            Accept: "application/vnd.github.v3+json",
+            "Content-Type": "application/json",
+            ...(init.headers as Record<string, string> | undefined)
           }
         });
 
-        if (getRes.status === 200) {
-          const fileData: any = await getRes.json();
-          return Buffer.from(fileData.content, "base64").toString("utf-8");
+        if (!RETRY_STATUSES.includes(response.status) || attempt === attempts) {
+          return response;
         }
-        return null;
-      } catch (err: any) {
-        console.error("[GitSync] Failed to fetch file content:", err.message);
-        return null;
+
+        const retryAfter = Number(response.headers.get("retry-after"));
+        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter * 1000
+          : 250 * Math.pow(2, attempt);
+        console.warn(
+          `[GitSync] GitHub returned ${response.status}. Retry ${attempt}/${attempts} in ${waitMs} ms.`
+        );
+        await sleep(waitMs);
+      } catch (err) {
+        lastError = err;
+        if (attempt === attempts) break;
+        const waitMs = 250 * Math.pow(2, attempt);
+        console.warn(`[GitSync] Request failed. Retry ${attempt}/${attempts} in ${waitMs} ms.`);
+        await sleep(waitMs);
       }
     }
-    return null;
+
+    if (lastError instanceof Error) throw lastError;
+    throw new Error("GitHub request failed after all retries");
+  }
+
+  private static contentsUrl(repo: GitRepository, filePath: string, ref?: string): string {
+    const encodedPath = filePath
+      .split("/")
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
+    const base = `https://api.github.com/repos/${repo.owner}/${repo.repo}/contents/${encodedPath}`;
+    return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
+  }
+
+  /**
+   * Reads a file from the repository at a branch.
+   */
+  public static async getFileContent(filePath: string, ref?: string): Promise<string | null> {
+    const repo = this.getRepository();
+    if (!repo) return null;
+
+    try {
+      const response = await this.request(
+        this.contentsUrl(repo, filePath, ref || repo.baseBranch),
+        { method: "GET" },
+        repo
+      );
+      if (response.status !== 200) return null;
+
+      const data: any = await response.json();
+      return Buffer.from(data.content, "base64").toString("utf-8");
+    } catch (err: any) {
+      console.error("[GitSync] Failed to fetch file content:", err.message);
+      return null;
+    }
+  }
+
+  /**
+   * Creates a branch from the base branch. Returns true when it exists or was created.
+   */
+  public static async ensureBranch(branch: string, fromBranch?: string): Promise<GitResult> {
+    const repo = this.getRepository();
+    if (!repo) return { ok: false, error: "Git provider is not configured" };
+
+    const base = fromBranch || repo.baseBranch;
+    try {
+      const baseRef = await this.request(
+        `https://api.github.com/repos/${repo.owner}/${repo.repo}/git/ref/heads/${encodeURIComponent(base)}`,
+        { method: "GET" },
+        repo
+      );
+      if (baseRef.status !== 200) {
+        return { ok: false, error: `Base branch "${base}" not found` };
+      }
+      const baseData: any = await baseRef.json();
+
+      const create = await this.request(
+        `https://api.github.com/repos/${repo.owner}/${repo.repo}/git/refs`,
+        {
+          method: "POST",
+          body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseData.object.sha })
+        },
+        repo
+      );
+
+      // 201 = created. 422 = already exists, which is fine.
+      if (create.status === 201 || create.status === 422) return { ok: true };
+      return { ok: false, error: `Could not create branch (HTTP ${create.status})` };
+    } catch (err: any) {
+      return { ok: false, error: err.message };
+    }
+  }
+
+  /**
+   * Commits one file. Retries the whole call, so a lost response is safe.
+   */
+  public static async commitFileChange(
+    filePath: string,
+    newContent: string,
+    commitMessage: string,
+    options: { branch?: string; createBranchFrom?: string } = {}
+  ): Promise<GitResult> {
+    const repo = this.getRepository();
+    if (!repo) {
+      console.warn("[GitSync] Git configuration is missing. Skipping commit.");
+      return { ok: false, error: "Git provider is not configured" };
+    }
+
+    const branch = options.branch || repo.baseBranch;
+
+    if (options.branch && options.branch !== repo.baseBranch) {
+      const branchResult = await this.ensureBranch(options.branch, options.createBranchFrom);
+      if (!branchResult.ok) return branchResult;
+    }
+
+    try {
+      const current = await this.request(this.contentsUrl(repo, filePath, branch), { method: "GET" }, repo);
+      let sha: string | undefined;
+      if (current.status === 200) {
+        const data: any = await current.json();
+        sha = data.sha;
+      } else if (current.status !== 404) {
+        return { ok: false, error: `Could not read file (HTTP ${current.status})` };
+      }
+
+      const put = await this.request(
+        this.contentsUrl(repo, filePath),
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            message: commitMessage,
+            content: Buffer.from(newContent, "utf-8").toString("base64"),
+            sha,
+            branch
+          })
+        },
+        repo
+      );
+
+      if (put.status === 200 || put.status === 201) {
+        console.log(
+          `[GitSync] Committed ${filePath} to ${repo.owner}/${repo.repo} [${branch}]`
+        );
+        return { ok: true };
+      }
+
+      const errorText = await put.text();
+      console.error(`[GitSync] GitHub commit failed with status ${put.status}: ${errorText}`);
+      return { ok: false, error: `GitHub commit failed (HTTP ${put.status})` };
+    } catch (err: any) {
+      console.error("[GitSync] GitHub API request error:", err.message);
+      return { ok: false, error: err.message };
+    }
+  }
+
+  /**
+   * Opens a pull request from the publish branch into the base branch.
+   */
+  public static async openPullRequest(
+    headBranch: string,
+    baseBranch: string,
+    title: string,
+    body: string
+  ): Promise<{ url: string; number: number } | null> {
+    const repo = this.getRepository();
+    if (!repo) return null;
+
+    try {
+      const response = await this.request(
+        `https://api.github.com/repos/${repo.owner}/${repo.repo}/pulls`,
+        {
+          method: "POST",
+          body: JSON.stringify({ title, head: headBranch, base: baseBranch, body })
+        },
+        repo
+      );
+
+      if (response.status === 201) {
+        const data: any = await response.json();
+        console.log(`[GitSync] Pull request opened: ${data.html_url}`);
+        return { url: data.html_url, number: data.number };
+      }
+
+      const errorText = await response.text();
+      // 422 often means "a pull request already exists".
+      console.warn(`[GitSync] Pull request not created (HTTP ${response.status}): ${errorText}`);
+      return null;
+    } catch (err: any) {
+      console.error("[GitSync] Failed to open pull request:", err.message);
+      return null;
+    }
   }
 }

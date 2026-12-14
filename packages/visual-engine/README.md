@@ -1,0 +1,138 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/nilaymathur11/visual-engine/main/.github/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/nilaymathur11/visual-engine/main/.github/assets/logo.svg" />
+    <img alt="VisualEngine" src="https://raw.githubusercontent.com/nilaymathur11/visual-engine/main/.github/assets/logo.svg" height="44" />
+  </picture>
+</p>
+
+# visual-engine
+
+**Click a word on your live React page. Type a new one. Save it.**
+The change goes to your real code file or your database row.
+
+```bash
+pnpm add visual-engine
+```
+
+No page builder. No CMS. No copy of your site. Your JSX stays plain JSX, and git stays the source of truth.
+
+## Why use it
+
+- **Edit the page, not a copy.** Click the heading you see and type. The text lands in the `.tsx` file, or in the database row when the text lives there.
+- **One dependency, three imports.** A build plugin, one start call and a wrapper. Your components do not change.
+- **Nothing runs in production.** With edit mode off, the page renders as before and no editor code shows.
+- **Safe writes.** Text is written as a string literal, so `{process.exit(1)}` can never run. Paths, table names, values and origins are checked. Bodies are capped. Writes are rate limited per tenant.
+- **Publish makes a pull request.** You get a branch and a diff. Your main branch is never written to.
+- **AI editors get exact context.** Your app is compiled into a graph, so an agent receives only the selected elements instead of the whole repo.
+
+## Install
+
+```bash
+pnpm add visual-engine
+# or
+npm i visual-engine
+```
+
+Peer dependencies: `react` and `react-dom` 19. `vite`, `next` and `@prisma/client` are optional: install the one your app already uses.
+
+Everything is inside this package: the editor, the small server, the build plugins and the stylesheet. You never install a name that starts with `@visualengine/`.
+
+## Use
+
+**1. Tag your JSX at build time.** In `vite.config.ts`:
+
+```ts
+import { vitePlugin } from "visual-engine/config";
+
+export default {
+  plugins: [vitePlugin()],
+};
+```
+
+**2. Start the runtime once**, in `main.tsx`:
+
+```ts
+import { bootstrapVisualEngine } from "visual-engine";
+
+bootstrapVisualEngine();
+```
+
+**3. Wrap your app root:**
+
+```tsx
+import { VisualEngine } from "visual-engine";
+
+export default function App() {
+  return (
+    <VisualEngine db={db} setDb={setDb} offsets={offsets} setOffsets={setOffsets}>
+      <Dashboard />
+    </VisualEngine>
+  );
+}
+```
+
+**4. Set your key** on the server, then open the page in edit mode:
+
+```bash
+VISUALENGINE_SECRET_KEY=your_key_here
+# The AI prompt needs your own AI key. Nothing works without it.
+VISUALENGINE_AI_API_KEY=your_ai_key_here
+```
+
+```
+http://localhost:5173/?ve_edit=true
+```
+
+## What you get
+
+| Import | Use |
+|---|---|
+| `visual-engine` | `VisualEngine` wrapper and `bootstrapVisualEngine` |
+| `visual-engine/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
+
+## AI prompt
+
+The floating AI prompt calls your model through the small server. The key stays on the server.
+
+Put the key in the `.env` file at the root of your app (the same folder as `package.json`), then restart the dev server.
+
+| Variable | Use |
+|---|---|
+| `VISUALENGINE_AI_API_KEY` | Your key. Required for the AI prompt. |
+| `VISUALENGINE_AI_PROVIDER` | `openai` (default), `gemini` or `anthropic`. |
+| `VISUALENGINE_AI_BASE_URL` | Another OpenAI-compatible address, e.g. a local model. |
+| `VISUALENGINE_AI_MODEL` | The model name. The default is set for you. |
+
+Without a key the route answers `AI is not configured` and changes nothing.
+
+### Models
+
+Two API shapes work: OpenAI `chat/completions` and Anthropic `messages`.
+
+| Provider | `VISUALENGINE_AI_PROVIDER` | `VISUALENGINE_AI_BASE_URL` | Models | Default |
+|---|---|---|---|---|
+| OpenAI | `openai` | empty | `gpt-4.1-mini`, `gpt-4.1`, `gpt-6.2-sol`, `gpt-6.3-astra` | `gpt-4.1-mini` |
+| Google Gemini | `gemini` | empty | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` |
+| Anthropic | `anthropic` | empty | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` | `claude-haiku-5-5` |
+| OpenRouter | `openai` | `https://openrouter.ai/api/v1` | any OpenRouter id | none |
+| Ollama | `openai` | `http://127.0.0.1:11434/v1` | a model you pulled | none |
+| LM Studio | `openai` | `http://127.0.0.1:1234/v1` | the model you loaded | none |
+
+A cheap, fast model is enough.
+
+## Requirements
+
+- React 19 or newer
+- A Vite or Next.js app
+- Node 20 or newer on the machine that runs the small API server
+
+## Links
+
+- Full guide, with every step and every safety rule: [README.md](https://github.com/nilaymathur11/visual-engine/blob/main/README.md)
+- Beginner guide: [README-SIMPLE.md](https://github.com/nilaymathur11/visual-engine/blob/main/README-SIMPLE.md)
+- Report a security problem: [SECURITY.md](https://github.com/nilaymathur11/visual-engine/blob/main/SECURITY.md)
+
+## License
+
+MIT

@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { VisualEngineContextType } from "@visualengine/types";
+import type { VisualEngineContextType } from "@visualengine/types";
 
 export const VisualEngineContext = createContext<VisualEngineContextType | undefined>(undefined);
 

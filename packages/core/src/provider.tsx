@@ -1,12 +1,18 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { VisualEngineGuardrails } from "@visualengine/shared";
 import type { UserContext } from "@visualengine/shared";
-import { VisualCommand, LogEntry } from "@visualengine/types";
+import type { VisualCommand, LogEntry } from "@visualengine/types";
 import { VisualEngineContext } from "./context/VisualEngineContext";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { DbMutationRouter } from "./db-sync/DbMutationRouter";
 import { loadConfig, VisualEngineConfig } from "./config/config";
 import { setGlobalOverrides } from "./sync/OverrideHydrator";
+
+// Demo fallback values. They keep the canvas readable when no database is configured.
+const DEFAULT_DB = {
+  settings: { bannerText: "Welcome to visualengine-demo" },
+  user: { username: "nilay_mathur", IsPremium: false, role: "User" }
+};
 
 export interface VisualEngineProviderProps {
   children: React.ReactNode;
@@ -30,16 +36,19 @@ export function VisualEngineProvider({
   // Initialize configuration
   const config = loadConfig(passedConfig);
   const [mode, setMode] = useState<"preview" | "edit">("preview");
-  const [canvasViewport, setCanvasViewport] = useState<"responsive" | "desktop" | "tablet" | "mobile">("responsive");
+  const [canvasViewport, setCanvasViewport] = useState<
+    "responsive" | "desktop" | "tablet" | "mobile"
+  >("responsive");
   const [localOverrides, setLocalOverridesState] = useState<Record<string, any>>({});
 
   useEffect(() => {
     setGlobalOverrides(localOverrides);
   }, [localOverrides]);
 
-  const [secretKey, setSecretKey] = useState<string | null>(
-    typeof window !== "undefined" ? sessionStorage.getItem("ve_secret_key") : null
-  );
+  // The license key lives in memory only. sessionStorage is readable by any script
+  // on the page, so a stored key is one XSS away from a leak.
+  const [secretKey, setSecretKey] = useState<string | null>(null);
+  const secretKeyRef = useRef<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<string>("admin");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [intersectedNodes, setIntersectedNodes] = useState<string[]>([]);
@@ -47,11 +56,18 @@ export function VisualEngineProvider({
   const [graphEdges, setGraphEdges] = useState<any[]>([]);
 
   // Draft state buffers
-  const [draftDb, setDraftDb] = useState<any>(
-    db && Object.keys(db).length > 0 ? db : { settings: {}, user: {} }
+  const initialDb = db && Object.keys(db).length > 0 ? db : DEFAULT_DB;
+  const [draftDb, setDraftDb] = useState<any>(initialDb);
+  const [draftOffsets, setDraftOffsets] = useState<Record<string, { x: number; y: number }>>(
+    offsets || {}
   );
-  const [draftOffsets, setDraftOffsets] =
-    useState<Record<string, { x: number; y: number }>>(offsets || {});
+
+  // Baseline values last committed by the host app or the database.
+  // "Draft unsaved" is only shown when the drafts differ from this baseline.
+  const [baselineDb, setBaselineDb] = useState<any>(initialDb);
+  const [baselineOffsets, setBaselineOffsets] = useState<Record<string, { x: number; y: number }>>(
+    offsets || {}
+  );
 
   // AI & Editor States
   const [aiPrompt, setAiPrompt] = useState("");
@@ -70,8 +86,38 @@ export function VisualEngineProvider({
   } | null>(null);
 
   // Undo & Redo stacks
-  const [undoStack, setUndoStack] = useState<VisualCommand[]>([]);
-  const [redoStack, setRedoStack] = useState<VisualCommand[]>([]);
+  const [undoStack, setUndoStack] = useState<VisualCommand[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = sessionStorage.getItem("ve_undo_stack");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [redoStack, setRedoStack] = useState<VisualCommand[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = sessionStorage.getItem("ve_redo_stack");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      sessionStorage.setItem("ve_undo_stack", JSON.stringify(undoStack));
+    } catch {}
+  }, [undoStack]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      sessionStorage.setItem("ve_redo_stack", JSON.stringify(redoStack));
+    } catch {}
+  }, [redoStack]);
 
   // Telemetry logs
   const [editLogs, setEditLogs] = useState<LogEntry[]>([
@@ -95,14 +141,22 @@ export function VisualEngineProvider({
     message: "",
     onConfirm: () => {}
   });
- 
+
   const [isAuthorized, setIsAuthorized] = useState(false);
+  // Signed session token from /auth. The raw key is not sent on every call.
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
 
   // Trigger URL check and keyboard shortcuts for secure editing
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    let lastSearch = "";
+
     const checkUrlAuth = () => {
+      // Only do work when the query string actually changed.
+      if (window.location.search === lastSearch) return;
+      lastSearch = window.location.search;
+
       const params = new URLSearchParams(window.location.search);
       const hasEdit = params.get("ve_edit") === "true";
       const veSecret = params.get("ve_secret");
@@ -114,8 +168,8 @@ export function VisualEngineProvider({
       } else {
         setIsAuthorized(true);
         setMode("edit");
-        if (veSecret && veSecret !== sessionStorage.getItem("ve_secret_key")) {
-          sessionStorage.setItem("ve_secret_key", veSecret);
+        if (veSecret && veSecret !== secretKeyRef.current) {
+          secretKeyRef.current = veSecret;
           setSecretKey(veSecret);
         }
       }
@@ -172,10 +226,38 @@ export function VisualEngineProvider({
       if (!isAuthorized || !secretKey) {
         return;
       }
+      // Exchange the secret key for a short-lived signed token once.
+      let token = sessionToken;
+      if (!token) {
+        try {
+          const authRes = await fetch("/api/visualengine/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ secretKey })
+          });
+          const authData = await authRes.json();
+          if (authData.success && authData.sessionToken) {
+            token = authData.sessionToken as string;
+            setSessionToken(token);
+          }
+        } catch (authErr) {
+          // The endpoints also accept the secret key, so this is not fatal.
+        }
+      }
+      // The token goes in a header. The raw key is only a fallback, and never
+      // in the URL: a URL is written to logs, history and the Referer header.
+      const tokenHeaders: Record<string, string> = token
+        ? { "x-ve-token": token }
+        : secretKey
+          ? { "x-ve-key": secretKey }
+          : {};
+
       if (Object.keys(db).length === 0) {
         addLog("info", "[Core Engine] Retrieving scale configurations from workspace root...");
         try {
-          const configRes = await fetch(`/api/visualengine/config?secretKey=${encodeURIComponent(secretKey)}`);
+          const configRes = await fetch(`/api/visualengine/config`, {
+            headers: tokenHeaders
+          });
           const configData = await configRes.json();
           loadConfig(configData);
           addLog("success", `[Core Engine] Config loaded. scale: ${configData.scale}`);
@@ -185,10 +267,13 @@ export function VisualEngineProvider({
 
         addLog("info", "[Database Router] Connecting to write-through schema directory...");
         try {
-          const dbRes = await fetch(`/api/visualengine/db?secretKey=${encodeURIComponent(secretKey)}`);
+          const dbRes = await fetch(`/api/visualengine/db`, {
+            headers: tokenHeaders
+          });
           const dbData = await dbRes.json();
           if (dbData && dbData.user && dbData.settings) {
             setDraftDb({ user: dbData.user, settings: dbData.settings });
+            setBaselineDb({ user: dbData.user, settings: dbData.settings });
           } else {
             addLog("warn", "[Database Router] API response missing user/settings fields.");
           }
@@ -205,7 +290,7 @@ export function VisualEngineProvider({
     };
 
     initializeEngine();
-  }, [db, isAuthorized, secretKey]);
+  }, [db, isAuthorized, secretKey, sessionToken]);
 
   useEffect(() => {
     setDraftOffsets(offsets);
@@ -240,12 +325,27 @@ export function VisualEngineProvider({
   };
 
   const executeDbMutation = (table: string, field: string, value: any, silent = false) => {
-    const targetNode =
-      graphNodes.find((n) => n.id === selectedNodeId) ||
+    // Prefer the selected canvas node, then any node bound to the same column.
+    // Preview mode has no canvas graph, so fall back to a database-only node.
+    const targetNode = graphNodes.find((n) => n.id === selectedNodeId) ||
       graphNodes.find((n) => n.properties.veId === selectedNodeId) ||
-      graphNodes.find((n) => n.properties.dbColumn === field);
-
-    if (!targetNode) return false;
+      graphNodes.find((n) => n.properties.dbColumn === field) || {
+        id: `node:database:${table}:${field}`,
+        type: "DatabaseColumn",
+        properties: {
+          dbTable: table,
+          dbColumn: field,
+          dbRecordId: `rec_${table}`,
+          dbShardId:
+            table === "settings"
+              ? "region_us_east"
+              : table === "user"
+                ? "region_eu_west"
+                : "default",
+          isSensitive: false,
+          isLocked: false
+        }
+      };
 
     const userContext: UserContext = { role: selectedRole };
     const guardrailResult = VisualEngineGuardrails.validateMutation(
@@ -295,8 +395,14 @@ export function VisualEngineProvider({
     const pageUrl = typeof window !== "undefined" ? window.location.href : "http://localhost:3000/";
 
     addLog("info", `[Database Routing] Sharding Key Directory resolved: ${shardId}`);
-    addLog("info", `[Database Routing] Bypassing Read-replicas. SQL: UPDATE ${table} SET ${field} = '${value}' WHERE id = '${recordId}'`);
-    addLog("info", `[Cache Invalidation] CDC Event triggered. Purging Redis key: ${table}:details:${recordId}`);
+    addLog(
+      "info",
+      `[Database Routing] Bypassing Read-replicas. SQL: UPDATE ${table} SET ${field} = '${value}' WHERE id = '${recordId}'`
+    );
+    addLog(
+      "info",
+      `[Cache Invalidation] CDC Event triggered. Purging Redis key: ${table}:details:${recordId}`
+    );
     addLog("info", `[Edge Invalidation] Purging CDN cache for URL: ${pageUrl}`);
 
     DbMutationRouter.executeMutation({
@@ -407,20 +513,29 @@ export function VisualEngineProvider({
   const getCommandVeId = (cmd: VisualCommand) => {
     if (cmd.type === "LAYOUT_DRAG") {
       if (cmd.payload.field === "card-header") return "node:component:PremiumDashboard";
-      if (cmd.payload.field === "card-checklist")
-        return "node:jsx:PremiumDashboard:checkbox:8:11";
+      if (cmd.payload.field === "card-checklist") return "node:jsx:PremiumDashboard:checkbox:8:11";
       if (cmd.payload.field === "card-password") return "node:jsx:PremiumDashboard:password:9:11";
     }
     return cmd.targetVeId;
   };
 
-  const canContextualUndo = undoStack.some((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
-  const canContextualRedo = redoStack.some((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
+  const isCommandInSelection = (cmd: VisualCommand) => {
+    const cmdVeId = getCommandVeId(cmd);
+    if (intersectedNodes.includes(cmdVeId)) return true;
+    if (typeof document === "undefined") return false;
+    const cmdEl = document.querySelector(`[data-ve-id="${CSS.escape(cmdVeId)}"]`);
+    if (!cmdEl) return false;
+    return intersectedNodes.some((selId) => {
+      const selEl = document.querySelector(`[data-ve-id="${CSS.escape(selId)}"]`);
+      return selEl ? selEl.contains(cmdEl) : false;
+    });
+  };
+
+  const canContextualUndo = undoStack.some(isCommandInSelection);
+  const canContextualRedo = redoStack.some(isCommandInSelection);
 
   const handleContextualUndo = () => {
-    const index = [...undoStack]
-      .reverse()
-      .findIndex((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
+    const index = [...undoStack].reverse().findIndex(isCommandInSelection);
 
     if (index === -1) {
       addLog("warn", "No undoable commands for the selected elements.");
@@ -439,9 +554,7 @@ export function VisualEngineProvider({
   };
 
   const handleContextualRedo = () => {
-    const index = [...redoStack]
-      .reverse()
-      .findIndex((cmd) => intersectedNodes.includes(getCommandVeId(cmd)));
+    const index = [...redoStack].reverse().findIndex(isCommandInSelection);
 
     if (index === -1) {
       addLog("warn", "No redoable commands for the selected elements.");
@@ -460,8 +573,8 @@ export function VisualEngineProvider({
   };
 
   const hasChanges =
-    JSON.stringify(db) !== JSON.stringify(draftDb) ||
-    JSON.stringify(offsets) !== JSON.stringify(draftOffsets);
+    JSON.stringify(baselineDb) !== JSON.stringify(draftDb) ||
+    JSON.stringify(baselineOffsets) !== JSON.stringify(draftOffsets);
 
   const saveChanges = () => {
     triggerConfirm(
@@ -470,22 +583,38 @@ export function VisualEngineProvider({
       () => {
         setDb(draftDb);
         setOffsets(draftOffsets);
-        
+        setBaselineDb(draftDb);
+        setBaselineOffsets(draftOffsets);
+
         setShowAiPopup(false);
         setIntersectedNodes([]);
         setMarqueeRect(null);
-        
+
         fetch("/api/visualengine/save", {
           method: "POST",
           headers: {
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            ...(sessionToken ? { "x-ve-token": sessionToken } : {})
           },
-          body: JSON.stringify({ db: draftDb, offsets: draftOffsets, secretKey })
+          body: JSON.stringify({
+            db: draftDb,
+            offsets: draftOffsets,
+            secretKey,
+            // A retry of the same save must not write twice.
+            idempotencyKey:
+              typeof crypto !== "undefined" && "randomUUID" in crypto
+                ? crypto.randomUUID()
+                : `save-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            pageUrl: typeof window !== "undefined" ? window.location.href : undefined
+          })
         })
           .then((res) => res.json())
           .then((data) => {
             if (data.success) {
-              addLog("success", "[Write-Through] Transaction committed to PostgreSQL master and caches evicted.");
+              addLog(
+                "success",
+                "[Write-Through] Transaction committed to PostgreSQL master and caches evicted."
+              );
             } else {
               addLog("error", `[Write-Through] Master database query failed: ${data.error}`);
             }
@@ -528,13 +657,16 @@ export function VisualEngineProvider({
     try {
       const res = await fetch("/api/visualengine/mutate-code", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           filePath,
           veId,
           ...mutations,
           secretKey
-        })
+        }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken ? { "x-ve-token": sessionToken } : {})
+        }
       });
       const data = await res.json();
       if (data.success) {
@@ -550,6 +682,41 @@ export function VisualEngineProvider({
     }
   };
 
+  /**
+   * Sends the selection and the words to the server. The server holds the AI key.
+   * The browser never sees it.
+   */
+  const runAiPrompt = async (
+    prompt: string,
+    targets: {
+      veId: string;
+      filePath?: string;
+      tagName?: string;
+      text?: string;
+      dbTable?: string;
+      dbColumn?: string;
+    }[]
+  ) => {
+    try {
+      const res = await fetch("/api/visualengine/ai", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(sessionToken ? { "x-ve-token": sessionToken } : {}),
+          ...(secretKey ? { "x-ve-key": secretKey } : {})
+        },
+        body: JSON.stringify({ prompt, targets })
+      });
+      const data = await res.json();
+      if (!data.success) {
+        return { success: false, error: data.error || "The AI request failed." };
+      }
+      return { success: true, message: data.message, edits: data.edits || [] };
+    } catch (err: any) {
+      return { success: false, error: err.message };
+    }
+  };
+
   const publishChanges = () => {
     triggerConfirm(
       "Publish Changes",
@@ -558,13 +725,20 @@ export function VisualEngineProvider({
         try {
           const res = await fetch("/api/visualengine/publish", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...(sessionToken ? { "x-ve-token": sessionToken } : {})
+            },
             body: JSON.stringify({ secretKey })
           });
           const data = await res.json();
           if (data.success) {
-            addLog("success", "[Publisher] Production Git commit sent. Deploying overrides public.");
-            alert("Success! Your visual changes have been published to production.");
+            addLog("success", `[Publisher] ${data.message || "Publish complete."}`);
+            alert(
+              data.pullRequestUrl
+                ? `Published. Pull request: ${data.pullRequestUrl}`
+                : data.message || "Success! Your visual changes have been published."
+            );
           } else {
             addLog("error", `[Publisher] Publishing failed: ${data.error}`);
             alert(`Publishing failed: ${data.error}`);
@@ -583,6 +757,7 @@ export function VisualEngineProvider({
         setCanvasViewport,
         mode,
         setMode,
+        isAuthorized,
         secretKey,
         setSecretKey,
         selectedRole,
@@ -616,6 +791,7 @@ export function VisualEngineProvider({
         saveChanges,
         discardChanges,
         mutateCode,
+        runAiPrompt,
         publishChanges,
         isAiLoading,
         setIsAiLoading,

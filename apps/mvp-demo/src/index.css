@@ -305,3 +305,16 @@ code, pre {
 }
 
 
+
+/* Phones: use the real visible height and never scroll sideways */
+@supports (height: 100dvh) {
+  body {
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    width: 100%;
+  }
+}

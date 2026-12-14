@@ -4,9 +4,11 @@ import { AkgTreeVisualizer } from "./AkgTreeVisualizer";
 import { TelemetryLogger } from "./TelemetryLogger";
 import { SandboxStatusPanel } from "./SandboxStatusPanel";
 import { SelectedNodeInspector } from "./SelectedNodeInspector";
+import { useViewport } from "../hooks/useViewport";
 
 export function Sidebar() {
   const { mode } = useVisualEngine();
+  const { isMobile, isNarrow } = useViewport();
 
   if (mode !== "edit") return null;
 
@@ -16,7 +18,7 @@ export function Sidebar() {
         style={{
           flex: "1 1 0%",
           minHeight: 0,
-          padding: "20px",
+          padding: isMobile ? "10px" : isNarrow ? "14px" : "20px",
           display: "flex",
           flexDirection: "column",
           borderBottom: "1px solid #27272a",
@@ -25,7 +27,7 @@ export function Sidebar() {
       >
         <h3
           style={{
-            fontSize: "14px",
+            fontSize: isMobile ? "11px" : "14px",
             color: "#a1a1aa",
             textTransform: "uppercase",
             letterSpacing: "0.05em",

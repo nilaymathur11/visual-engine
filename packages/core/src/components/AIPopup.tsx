@@ -54,7 +54,9 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
       if (popupRef.current && popupRef.current.parentElement) {
         const parent = popupRef.current.parentElement;
         const parentWidth = parent.clientWidth;
-        const maxLeft = parentWidth - 340; // 330px popup width + 10px padding
+        // Keep the popup inside the canvas, whatever its real width is.
+        const popupWidth = popupRef.current.offsetWidth || 330;
+        const maxLeft = parentWidth - popupWidth - 10;
         const newX = Math.max(10, Math.min(aiPopupPosition.x, maxLeft));
         setClampedX(newX);
       } else {
@@ -79,6 +81,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
   const hasTextNode = textNodes.length > 0;
 
   const isPageWide = intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:");
+  const effectivePositionMode = popupPositionMode;
 
   return (
     <div
@@ -89,10 +92,11 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
         left: `${clampedX}px`,
         top: `${aiPopupPosition.y}px`,
         transform:
-          popupPositionMode === "above"
+          effectivePositionMode === "above"
             ? "translateY(-100%) translateY(-12px)"
             : `translateY(${marqueeRect ? marqueeRect.height : 0}px) translateY(12px)`,
-        width: "330px",
+        width: "min(330px, calc(100vw - 32px))",
+        maxWidth: "100%",
         zIndex: 10000,
         display: "flex",
         flexDirection: "column",
@@ -133,6 +137,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           color: "#fafafa",
           display: "flex",
           flexDirection: "column",
+          maxHeight: "60vh",
+          overflowY: "auto",
           gap: "12px",
           backdropFilter: "blur(8px)",
           pointerEvents: "auto"
@@ -557,17 +563,28 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               : `Selected: ${intersectedNodes.map((id) => id.replace("node:", "")).join(", ")}`}
           </div>
 
-          <input
-            type="text"
+          <textarea
+            rows={1}
             placeholder={
               isPageWide
                 ? "Ask AI to redesign page (e.g. capitalize, translate)..."
                 : "Ask AI to modify selection..."
             }
+            name="visualengine-ai-prompt"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-bwignore="true"
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !isAiLoading) executeSelectionAiPrompt();
+              if (e.key === "Enter" && !e.shiftKey && !isAiLoading) {
+                e.preventDefault();
+                executeSelectionAiPrompt();
+              }
             }}
             style={{
               backgroundColor: "#09090b",
@@ -576,6 +593,10 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               padding: "8px 12px",
               borderRadius: "6px",
               fontSize: "13px",
+              fontFamily: "inherit",
+              lineHeight: "1.4",
+              resize: "none",
+              overflow: "hidden",
               outline: "none"
             }}
           />

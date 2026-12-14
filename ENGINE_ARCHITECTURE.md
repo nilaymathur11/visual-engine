@@ -30,7 +30,7 @@ graph TD
 > An Abstract Syntax Tree is a tree representation of the structural syntax of source code written in a programming language. Each node in the tree denotes a construct occurring in the source code (e.g., a function declaration, a variable definition, or a JSX element). Compilers and transpilers (like Babel, SWC, or TypeScript) convert raw text files into ASTs to analyze, optimize, or transform code before generating the executable output.
 
 ### The Mechanism
-During development compilation, the compiler plugin (`@visualengine/provider-react`) hooks into the bundling pipeline (e.g., Vite or Next.js). It parses all React/JSX files into an AST. 
+During development compilation, the compiler plugin (`@visualengine/provider-react`) hooks into the bundling pipeline (e.g., Vite or Next.js). It parses all React/JSX files into an AST. Users get this plugin from one package: `visual-engine/config`. All `@visualengine/*` names are internal and are bundled into that package.
 
 When it encounters a JSX opening element (like `<div>` or `<span>`), the plugin injects a unique layout locator tag: `data-ve-id`.
 
