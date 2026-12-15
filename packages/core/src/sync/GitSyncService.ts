@@ -123,6 +123,51 @@ export class GitSyncService {
   }
 
   /**
+   * Searches .tsx/.jsx files on GitHub (for serverless environments where local source files
+   * are not on disk) to locate the file containing a JSX text literal.
+   */
+  public static async findSourceFileByText(
+    oldText: string,
+    ref?: string
+  ): Promise<{ filePath: string; content: string } | null> {
+    const repo = this.getRepository();
+    const trimmed = oldText.trim();
+    if (!repo || !trimmed) return null;
+
+    const branch = ref || repo.baseBranch;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`>\\s*${escaped}\\s*<`);
+
+    try {
+      const treeRes = await this.request(
+        `https://api.github.com/repos/${repo.owner}/${repo.repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+        { method: "GET" },
+        repo
+      );
+      if (treeRes.status !== 200) return null;
+      const treeData: any = await treeRes.json();
+      const candidates = (treeData.tree || []).filter(
+        (item: any) =>
+          item.type === "blob" &&
+          typeof item.path === "string" &&
+          /\.(tsx|jsx)$/.test(item.path) &&
+          !item.path.includes("node_modules/") &&
+          !item.path.startsWith(".")
+      );
+
+      for (const item of candidates) {
+        const content = await this.getFileContent(item.path, branch);
+        if (content && regex.test(content)) {
+          return { filePath: item.path, content };
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Creates a branch from the base branch. Returns true when it exists or was created.
    */
   public static async ensureBranch(branch: string, fromBranch?: string): Promise<GitResult> {

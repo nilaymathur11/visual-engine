@@ -746,7 +746,20 @@ export class VisualEngineServerCore {
 
           const isLocal = isLocalHost(req.headers.host);
           const drafts = await OverrideRegistry.getOverridesByStatus("draft");
-          const draftList = Object.values(drafts);
+          const mergedMap = new Map<string, any>();
+          for (const d of Object.values(drafts)) {
+            mergedMap.set(d.veId, d);
+          }
+          if (payload.overrides && typeof payload.overrides === "object") {
+            for (const [key, val] of Object.entries(payload.overrides as Record<string, any>)) {
+              if (val && typeof val === "object") {
+                const veId = val.veId || key;
+                const existing = mergedMap.get(veId) || {};
+                mergedMap.set(veId, { ...existing, ...val, veId });
+              }
+            }
+          }
+          const draftList = Array.from(mergedMap.values());
           const hasClientDrafts =
             (payload.offsets && Object.keys(payload.offsets).length > 0) ||
             (payload.styles && Object.keys(payload.styles).length > 0) ||
@@ -842,15 +855,23 @@ export class VisualEngineServerCore {
             }
 
             if (updated === fileContent) {
-              // Runtime-DOM / Turbopack fallback: search real .tsx/.jsx files for oldText
+              // Runtime-DOM / Turbopack / Vercel serverless fallback: search .tsx/.jsx files locally or via GitHub API
               for (const draft of fileDrafts) {
                 const oldText = (draft as any).oldText as string | undefined;
                 if (!oldText || draft.text === undefined) continue;
-                const matchedPath = this.findSourceFileByText(process.cwd(), oldText);
-                if (!matchedPath) continue;
-                const realContent = await GitSyncService.getFileContent(matchedPath, baseBranch);
-                if (!realContent) continue;
-                const escaped = oldText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                let matchedPath = this.findSourceFileByText(process.cwd(), oldText);
+                let realContent = matchedPath
+                  ? await GitSyncService.getFileContent(matchedPath, baseBranch)
+                  : null;
+                if (!matchedPath || !realContent) {
+                  const ghMatch = await GitSyncService.findSourceFileByText(oldText, baseBranch);
+                  if (ghMatch) {
+                    matchedPath = ghMatch.filePath;
+                    realContent = ghMatch.content;
+                  }
+                }
+                if (!matchedPath || !realContent) continue;
+                const escaped = oldText.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
                 const jsxTextRegex = new RegExp(`(>\\s*)${escaped}(\\s*<)`);
                 const patched = realContent.replace(jsxTextRegex, `$1${draft.text}$2`);
                 if (patched !== realContent) {
