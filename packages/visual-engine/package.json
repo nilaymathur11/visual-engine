@@ -1,5 +1,5 @@
 {
-  "name": "visual-engine",
+  "name": "@visualengine/studio",
   "version": "1.0.0",
   "description": "Click on a live React page, edit it, and save the change to your code or your database.",
   "license": "MIT",

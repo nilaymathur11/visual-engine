@@ -24,7 +24,7 @@ VisualEngine bridges the gap between static code representation and live, visual
 
 VisualEngine is structured as a monorepo consisting of the following key layers.
 
-> **One package for users.** You install `visual-engine`. The build of that package copies the internal packages (`@visualengine/*`) inside it, so the names in this page are internal only. The internal packages are `private` and never reach npm.
+> **One package for users.** You install `@visualengine/studio`. The build of that package copies the internal packages (`@visualengine/*`) inside it, so the other names in this page are internal only and `private`.
 
 ```mermaid
 graph TD
@@ -119,16 +119,16 @@ VisualEngine leverages a secure, direct-to-database licensing validation flow. T
 You only need to install **one** package from npm, in your app folder (the folder with your `package.json`):
 
 ```bash
-npm install visual-engine
+npm install @visualengine/studio
 # or
-pnpm add visual-engine
+pnpm add @visualengine/studio
 # or
-yarn add visual-engine
+yarn add @visualengine/studio
 # or
-bun add visual-engine
+bun add @visualengine/studio
 ```
 
-The package holds the editor, the small server, the build plugins and the styles. You never install a name that starts with `@visualengine/`.
+The package holds the editor, the small server, the build plugins and the styles. You do not need to install any other `@visualengine/*` package.
 
 `vite`, `next` and `@prisma/client` are optional peer dependencies. Install the one your app already uses.
 
@@ -147,7 +147,7 @@ Register it in your `vite.config.ts`:
 ```typescript
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react"; // Or "@vitejs/plugin-react-swc"
-import { visualEnginePlugin } from "visual-engine/config";
+import { visualEnginePlugin } from "@visualengine/studio/config";
 
 export default defineConfig({
   plugins: [
@@ -160,14 +160,14 @@ export default defineConfig({
 #### If using Webpack / Create React App:
 Register the Webpack plugin directly inside your `webpack.config.js` loaders:
 ```javascript
-const { visualEnginePlugin } = require("visual-engine");
+const { visualEnginePlugin } = require("@visualengine/studio");
 ```
 
 2. **Wrap your Root Component**:
    In your root app entry point (e.g. `src/main.tsx` or `src/App.tsx`):
    ```tsx
    import React from "react";
-   import { VisualEngine, bootstrapVisualEngine } from "visual-engine";
+   import { VisualEngine, bootstrapVisualEngine } from "@visualengine/studio";
 
    // Initialize runtime communication channel
    bootstrapVisualEngine();
@@ -190,7 +190,7 @@ Next.js projects do not use Vite. Instead, VisualEngine's Babel transformer is a
 1. **Register the Next.js AST Plugin**:
    In your `next.config.js` or `next.config.mjs`, wrap your configuration:
    ```javascript
-   import { withVisualEngine } from "visual-engine/config";
+   import { withVisualEngine } from "@visualengine/studio/config";
 
    /** @type {import('next').NextConfig} */
    const nextConfig = {
@@ -203,7 +203,7 @@ Next.js projects do not use Vite. Instead, VisualEngine's Babel transformer is a
 2. **Add the Layout Provider**:
    In your root layout (`app/layout.tsx`):
    ```tsx
-   import { VisualEngine, bootstrapVisualEngine } from "visual-engine";
+   import { VisualEngine, bootstrapVisualEngine } from "@visualengine/studio";
 
    bootstrapVisualEngine();
 
@@ -226,7 +226,7 @@ To integrate VisualEngine in other environments (like Vue, Svelte, or SolidJS):
 
 1. **Install core packages**:
    ```bash
-   npm install visual-engine
+   npm install @visualengine/studio
    ```
 
 2. **AST Node Instrumentation**:
@@ -237,7 +237,7 @@ To integrate VisualEngine in other environments (like Vue, Svelte, or SolidJS):
 
 3. **Bootstrap on client load**:
    ```javascript
-   import { bootstrapVisualEngine } from "visual-engine";
+   import { bootstrapVisualEngine } from "@visualengine/studio";
    bootstrapVisualEngine();
    ```
 

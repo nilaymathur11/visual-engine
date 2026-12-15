@@ -8,7 +8,7 @@
 
 # VisualEngine
 
-[![npm version](https://img.shields.io/npm/v/visual-engine.svg)](https://www.npmjs.com/package/visual-engine)
+[![npm version](https://img.shields.io/npm/v/@visualengine/studio.svg)](https://www.npmjs.com/package/@visualengine/studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Click a word on your live React page. Type a new one. Save it.**
@@ -40,20 +40,20 @@ VisualEngine: click word → type → save → publish (branch + PR)
 ## Install in three steps
 
 ```bash
-npm install visual-engine   # or: pnpm add visual-engine
+npm install @visualengine/studio   # or: pnpm add @visualengine/studio
 ```
 
 ```tsx
 // 1. Tag your JSX at build time (vite.config.ts)
-import { vitePlugin } from "visual-engine/config";
+import { vitePlugin } from "@visualengine/studio/config";
 export default { plugins: [vitePlugin()] };
 
 // 2. Start the runtime once (main.tsx)
-import { bootstrapVisualEngine } from "visual-engine";
+import { bootstrapVisualEngine } from "@visualengine/studio";
 bootstrapVisualEngine();
 
 // 3. Wrap your app root
-import { VisualEngine } from "visual-engine";
+import { VisualEngine } from "@visualengine/studio";
 export default function App() {
   return (
     <VisualEngine db={db} setDb={setDb} offsets={offsets} setOffsets={setOffsets}>
@@ -104,7 +104,7 @@ During our architectural design review, the following key engineering trade-offs
 
 VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 
-**Only `packages/visual-engine` is published (as `visual-engine`).** Its build copies the other 9 packages into itself, so one `pnpm add visual-engine` gives a user the whole engine. The other packages carry `"private": true` and never reach npm.
+**Only `packages/visual-engine` is published (as `@visualengine/studio`).** Its build copies the other 9 packages into itself, so one `pnpm add @visualengine/studio` gives a user the whole engine. The other packages carry `"private": true` and never reach npm.
 
 ```
 /
@@ -126,7 +126,7 @@ VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 
 ## 4. In-depth Package Breakdown
 
-The names in brackets are internal package names. Each one is `private`, and the build of `visual-engine` copies it inside. A user of the published package never installs or imports these names.
+The names in brackets are internal package names. Each one is `private`, and the build of `@visualengine/studio` copies it inside. A user of the published package never installs or imports these internal names.
 
 ### A. Graph Core (`@visualengine/graph-core`)
 
@@ -215,29 +215,29 @@ Located in [apps/mvp-demo](apps/mvp-demo). An interactive playground demonstrati
 
 ### Installation
 
-You install **one** package from npm. The build copies every internal package into it, so you do not install `@visualengine/*` names.
+You install **one** package from npm (`@visualengine/studio`). The build copies every internal package into it, so you do not install `@visualengine/core` or other internal `@visualengine/*` names.
 
 **Step 1 — install the package** in your app folder (the folder with your `package.json`):
 
 ```bash
-npm install visual-engine
+npm install @visualengine/studio
 # or
-pnpm add visual-engine
+pnpm add @visualengine/studio
 # or
-yarn add visual-engine
+yarn add @visualengine/studio
 # or
-bun add visual-engine
+bun add @visualengine/studio
 ```
 
-Inside this repo the packages still link with `workspace:*`. Only `visual-engine` is published.
+Inside this repo the packages still link with `workspace:*`. Only `@visualengine/studio` is published.
 
 What the one package gives you:
 
 | Import | Use |
 |---|---|
-| `visual-engine` | `VisualEngine` wrapper, `bootstrapVisualEngine`, the studio and the small server |
-| `visual-engine/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
-| `visual-engine/styles.css` | The studio stylesheet |
+| `@visualengine/studio` | `VisualEngine` wrapper, `bootstrapVisualEngine`, the studio and the small server |
+| `@visualengine/studio/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
+| `@visualengine/studio/styles.css` | The studio stylesheet |
 
 `vite`, `next` and `@prisma/client` are optional peer dependencies. Install the one your app already uses.
 
@@ -249,7 +249,7 @@ What the one package gives you:
    In your root app entry point (e.g. `main.tsx` or `index.ts`), import and execute the bootstrap loader:
 
    ```typescript
-   import { bootstrapVisualEngine } from "visual-engine";
+   import { bootstrapVisualEngine } from "@visualengine/studio";
 
    // Initiates SDK and checks url query params/parent frames
    bootstrapVisualEngine();
@@ -259,7 +259,7 @@ What the one package gives you:
    Wrap your dynamic client app layouts using the unified `<VisualEngine>` wrapper inside your root component. This automatically initializes the state provider, sandbox boundary, and overlay interaction canvas:
 
    ```tsx
-   import { VisualEngine } from "visual-engine";
+   import { VisualEngine } from "@visualengine/studio";
 
    export default function App() {
      return (
@@ -558,7 +558,7 @@ For smaller projects (like our `mvp-demo` app), this feature works **out of the 
 ### How to Pass Config in React Code
 Simply pass the configurations schema object as a prop to the visual editor context wrapper:
 ```tsx
-import { VisualEngine } from "visual-engine";
+import { VisualEngine } from "@visualengine/studio";
 import visualConfig from "./visualengine.config.json";
 
 export default function App() {

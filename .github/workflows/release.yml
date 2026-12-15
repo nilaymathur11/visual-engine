@@ -35,9 +35,9 @@ jobs:
         run: pnpm lint && pnpm test
 
       - name: Build package
-        run: pnpm --filter visual-engine... build
+        run: pnpm --filter @visualengine/studio... build
 
       - name: Publish to npm
-        run: pnpm --filter visual-engine publish --no-git-checks --provenance --access public
+        run: pnpm --filter @visualengine/studio publish --no-git-checks --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

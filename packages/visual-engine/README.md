@@ -6,16 +6,16 @@
   </picture>
 </p>
 
-# visual-engine
+# @visualengine/studio
 
-[![npm version](https://img.shields.io/npm/v/visual-engine.svg)](https://www.npmjs.com/package/visual-engine)
+[![npm version](https://img.shields.io/npm/v/@visualengine/studio.svg)](https://www.npmjs.com/package/@visualengine/studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/nilaymathur11/visual-engine/blob/main/LICENSE)
 
 **Click a word on your live React page. Type a new one. Save it.**
 The change goes to your real code file or your database row.
 
 ```bash
-pnpm add visual-engine
+pnpm add @visualengine/studio
 ```
 
 No page builder. No CMS. No copy of your site. Your JSX stays plain JSX, and git stays the source of truth.
@@ -32,21 +32,21 @@ No page builder. No CMS. No copy of your site. Your JSX stays plain JSX, and git
 ## Install
 
 ```bash
-pnpm add visual-engine
+pnpm add @visualengine/studio
 # or
-npm i visual-engine
+npm i @visualengine/studio
 ```
 
 Peer dependencies: `react` and `react-dom` 19. `vite`, `next` and `@prisma/client` are optional: install the one your app already uses.
 
-Everything is inside this package: the editor, the small server, the build plugins and the stylesheet. You never install a name that starts with `@visualengine/`.
+Everything is inside this package: the editor, the small server, the build plugins and the stylesheet. You never need to install internal `@visualengine/*` packages separately.
 
 ## Use
 
 **1. Tag your JSX at build time.** In `vite.config.ts`:
 
 ```ts
-import { vitePlugin } from "visual-engine/config";
+import { vitePlugin } from "@visualengine/studio/config";
 
 export default {
   plugins: [vitePlugin()],
@@ -56,7 +56,7 @@ export default {
 **2. Start the runtime once**, in `main.tsx`:
 
 ```ts
-import { bootstrapVisualEngine } from "visual-engine";
+import { bootstrapVisualEngine } from "@visualengine/studio";
 
 bootstrapVisualEngine();
 ```
@@ -64,7 +64,7 @@ bootstrapVisualEngine();
 **3. Wrap your app root:**
 
 ```tsx
-import { VisualEngine } from "visual-engine";
+import { VisualEngine } from "@visualengine/studio";
 
 export default function App() {
   return (
@@ -91,8 +91,8 @@ http://localhost:5173/?ve_edit=true
 
 | Import | Use |
 |---|---|
-| `visual-engine` | `VisualEngine` wrapper and `bootstrapVisualEngine` |
-| `visual-engine/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
+| `@visualengine/studio` | `VisualEngine` wrapper and `bootstrapVisualEngine` |
+| `@visualengine/studio/config` | `vitePlugin`, `visualEnginePlugin`, `visualEngineBabelPlugin`, `withVisualEngine` (Next.js) |
 
 ## AI prompt
 
