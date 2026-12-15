@@ -8,6 +8,9 @@
 
 # VisualEngine
 
+[![npm version](https://img.shields.io/npm/v/visual-engine.svg)](https://www.npmjs.com/package/visual-engine)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Click a word on your live React page. Type a new one. Save it.**
 VisualEngine writes that change into your real code file or your database row — in the exact place the content lives.
 
@@ -101,7 +104,7 @@ During our architectural design review, the following key engineering trade-offs
 
 VisualEngine uses a Turborepo monorepo with `pnpm` workspaces.
 
-**Only `packages/visual-engine` is published.** Its build copies the other 9 packages into itself, so one `pnpm add visual-engine` gives a user the whole engine. The other packages carry `"private": true` and never reach npm.
+**Only `packages/visual-engine` is published (as `visual-engine`).** Its build copies the other 9 packages into itself, so one `pnpm add visual-engine` gives a user the whole engine. The other packages carry `"private": true` and never reach npm.
 
 ```
 /

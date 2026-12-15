@@ -8,6 +8,9 @@
 
 # visual-engine
 
+[![npm version](https://img.shields.io/npm/v/visual-engine.svg)](https://www.npmjs.com/package/visual-engine)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/nilaymathur11/visual-engine/blob/main/LICENSE)
+
 **Click a word on your live React page. Type a new one. Save it.**
 The change goes to your real code file or your database row.
 
