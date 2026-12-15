@@ -1,5 +1,7 @@
-import React from "react";
-import { VESandboxBoundary } from "@visualengine/sdk-runtime";
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { VESandboxBoundary, bootstrapVisualEngine } from "@visualengine/sdk-runtime";
 import { VisualEngineProvider } from "../provider";
 import { VisualEngineCanvas } from "./VisualEngineCanvas";
 import { useVisualEngine } from "../context/VisualEngineContext";
@@ -29,6 +31,17 @@ export function VisualEngine({
   setOffsets = () => {},
   ...props
 }: VisualEngineProps) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    bootstrapVisualEngine();
+    setMounted(true);
+  }, []);
+
+  if (!mounted) {
+    return <>{children}</>;
+  }
+
   return (
     <VisualEngineProvider
       db={db}

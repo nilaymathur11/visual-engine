@@ -10,6 +10,7 @@
 
 [![npm version](https://img.shields.io/npm/v/@visualengine/studio.svg)](https://www.npmjs.com/package/@visualengine/studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/nilaymathur11/visual-engine/blob/main/LICENSE)
+[![Website](https://img.shields.io/badge/Website-Live%20Docs-863bff)](https://visualengine-studio.vercel.app)
 
 **Click a word on your live React page. Type a new one. Save it.**
 The change goes to your real code file or your database row.

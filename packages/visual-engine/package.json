@@ -1,6 +1,6 @@
 {
   "name": "@visualengine/studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Click on a live React page, edit it, and save the change to your code or your database.",
   "license": "MIT",
   "type": "module",
@@ -9,7 +9,7 @@
     "url": "git+https://github.com/nilaymathur11/visual-engine.git",
     "directory": "packages/visual-engine"
   },
-  "homepage": "https://github.com/nilaymathur11/visual-engine#readme",
+  "homepage": "https://visualengine-studio.vercel.app",
   "keywords": [
     "visual-editor",
     "react",

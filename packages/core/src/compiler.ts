@@ -43,9 +43,38 @@ export class RuntimeKagCompiler {
     });
 
     // Find all annotated elements
-    const elements = container.querySelectorAll("[data-ve-id]");
+    let elements = container.querySelectorAll("[data-ve-id]");
+
+    // Fallback: if build-time Babel/SWC instrumentation didn't run (e.g. Next.js Turbopack),
+    // auto-discover visible semantic DOM elements so AKG & visual selection still work.
     if (elements.length === 0) {
-      return { nodes, edges };
+      const pageFile = pathPattern === "/" ? "app/page.tsx" : `app${pathPattern}/page.tsx`;
+      const candidates = container.querySelectorAll(
+        "header, nav, main, section, article, footer, aside, form, h1, h2, h3, h4, h5, h6, p, span, a, button, label, input, textarea, select, img, div"
+      );
+      let idx = 0;
+      candidates.forEach((node) => {
+        const el = node as HTMLElement;
+        if (
+          el.closest(".ve-overlay") ||
+          el.closest(".floating-ai-popup-wrapper") ||
+          el.closest(".ve-portal-root") ||
+          el.closest(".selection-marquee")
+        ) {
+          return;
+        }
+        const tag = el.tagName.toLowerCase();
+        // Skip empty wrapper divs with no direct text and no meaningful size
+        if (tag === "div" && el.children.length === 0 && !el.textContent?.trim()) {
+          return;
+        }
+        idx += 1;
+        el.setAttribute("data-ve-id", `${pageFile}:PageView:${tag}:${idx}:1`);
+      });
+      elements = container.querySelectorAll("[data-ve-id]");
+      if (elements.length === 0) {
+        return { nodes, edges };
+      }
     }
 
     // 2. Identify Page Node (using the file path of the first component element)

@@ -155,7 +155,7 @@ export function VisualEngineProvider({
 
     let lastSearch = "";
 
-    const checkUrlAuth = () => {
+    const checkUrlAuth = async () => {
       // Only do work when the query string actually changed.
       if (window.location.search === lastSearch) return;
       lastSearch = window.location.search;
@@ -164,18 +164,47 @@ export function VisualEngineProvider({
       const hasEdit = params.get("ve_edit") === "true";
       const veSecret = params.get("ve_secret");
 
-      // Strict URL verification: key must be present in URL and validated by server script
-      if (!hasEdit || !veSecret || (window as any)._ve_edit_authorized !== true) {
+      if (!hasEdit || !veSecret) {
         setIsAuthorized(false);
         setMode("preview");
-      } else {
+        return;
+      }
+
+      if ((window as any)._ve_edit_authorized === true) {
         setIsAuthorized(true);
         setMode("edit");
-        if (veSecret && veSecret !== secretKeyRef.current) {
+        if (veSecret !== secretKeyRef.current) {
           secretKeyRef.current = veSecret;
           setSecretKey(veSecret);
         }
+        return;
       }
+
+      // Fallback for non-Vite servers (e.g. Next.js): verify secret via /api/visualengine/auth
+      try {
+        const res = await fetch("/api/visualengine/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ secretKey: veSecret })
+        });
+        const data = await res.json();
+        if (data.success) {
+          (window as any)._ve_edit_authorized = true;
+          setIsAuthorized(true);
+          setMode("edit");
+          secretKeyRef.current = veSecret;
+          setSecretKey(veSecret);
+          if (data.sessionToken) {
+            setSessionToken(data.sessionToken);
+          }
+          return;
+        }
+      } catch {
+        // Ignore network errors and keep preview mode
+      }
+
+      setIsAuthorized(false);
+      setMode("preview");
     };
 
     checkUrlAuth();
