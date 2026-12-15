@@ -50,7 +50,7 @@ export function TelemetryLogger() {
         }}
       >
         {editLogs.map((log, index) => {
-          let color = "#a1a1aa";
+          let color = "hsl(var(--text-muted))";
           if (log.type === "success") color = "#10b981";
           if (log.type === "warn") color = "#fbbf24";
           if (log.type === "error") color = "#f43f5e";

@@ -79,7 +79,7 @@ export function SandboxStatusPanel() {
             onClick={() => sandbox.undo()}
             style={{
               padding: "4px 8px",
-              background: "rgba(255, 255, 255, 0.05)",
+              background: "hsl(var(--bg-panel, 240 10% 10%))",
               color: "hsl(var(--text-main))",
               border: "1px solid hsl(var(--border))",
               borderRadius: "4px",
@@ -91,8 +91,8 @@ export function SandboxStatusPanel() {
               gap: "4px",
               transition: "background 0.2s"
             }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)")}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.05)")}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "hsl(var(--border))")}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "hsl(var(--bg-panel, 240 10% 10%))")}
           >
             <Undo2 size={10} />
             <span>Undo</span>
@@ -102,7 +102,7 @@ export function SandboxStatusPanel() {
             onClick={() => sandbox.redo()}
             style={{
               padding: "4px 8px",
-              background: "rgba(255, 255, 255, 0.05)",
+              background: "hsl(var(--bg-panel, 240 10% 10%))",
               color: "hsl(var(--text-main))",
               border: "1px solid hsl(var(--border))",
               borderRadius: "4px",
@@ -114,8 +114,8 @@ export function SandboxStatusPanel() {
               gap: "4px",
               transition: "background 0.2s"
             }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.08)")}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.05)")}
+            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "hsl(var(--border))")}
+            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "hsl(var(--bg-panel, 240 10% 10%))")}
           >
             <span>Redo</span>
             <Redo2 size={10} />

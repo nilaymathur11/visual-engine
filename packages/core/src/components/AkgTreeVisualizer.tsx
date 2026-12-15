@@ -21,6 +21,7 @@ export function AkgTreeVisualizer() {
     setSelectedNodeId,
     setIntersectedNodes,
     setShowAiPopup,
+    setMarqueeRect,
     draftDb
   } = useVisualEngine();
 
@@ -59,6 +60,7 @@ export function AkgTreeVisualizer() {
     if (targetVeId) {
       setIntersectedNodes([targetVeId]);
       setShowAiPopup(false);
+      setMarqueeRect(null);
       if (typeof document !== "undefined") {
         const domEl = document.querySelector(
           `[data-ve-id="${CSS.escape(targetVeId)}"]`
@@ -93,11 +95,11 @@ export function AkgTreeVisualizer() {
           marginTop: "4px",
           marginBottom: "6px",
           padding: "8px 10px",
-          backgroundColor: "rgba(255, 255, 255, 0.03)",
+          backgroundColor: "hsl(var(--bg-panel, 240 10% 10%) / 0.6)",
           border: "1px solid hsl(var(--border))",
           borderRadius: "6px",
           fontSize: "11px",
-          color: "#cbd5e1",
+          color: "hsl(var(--text-main))",
           display: "flex",
           flexDirection: "column",
           gap: "4px",
@@ -106,13 +108,13 @@ export function AkgTreeVisualizer() {
       >
         <div>
           <span style={{ color: "#71717a" }}>Type: </span>
-          <span style={{ color: "#22d3ee" }}>{node.type}</span>
-          {props.tagName && <span style={{ color: "#a1a1aa" }}> (&lt;{props.tagName}&gt;)</span>}
+          <span style={{ color: "hsl(var(--accent-cyan))" }}>{node.type}</span>
+          {props.tagName && <span style={{ color: "hsl(var(--text-muted))" }}> (&lt;{props.tagName}&gt;)</span>}
         </div>
         {liveText && (
           <div style={{ wordBreak: "break-word" }}>
             <span style={{ color: "#71717a" }}>Text: </span>
-            <span style={{ color: "#f8fafc" }}>"{liveText.length > 140 ? `${liveText.slice(0, 140)}…` : liveText}"</span>
+            <span style={{ color: "hsl(var(--text-main))" }}>"{liveText.length > 140 ? `${liveText.slice(0, 140)}…` : liveText}"</span>
           </div>
         )}
         {props.filePath && (
@@ -124,12 +126,12 @@ export function AkgTreeVisualizer() {
         {props.dbTable && props.dbColumn && (
           <div>
             <span style={{ color: "#71717a" }}>DB Binding: </span>
-            <span style={{ color: "#4ade80" }}>{props.dbTable}.{props.dbColumn}</span>
+            <span style={{ color: "hsl(var(--accent-green))" }}>{props.dbTable}.{props.dbColumn}</span>
           </div>
         )}
         <div style={{ wordBreak: "break-all" }}>
           <span style={{ color: "#71717a" }}>ID: </span>
-          <span style={{ color: "#94a3b8" }}>{veId}</span>
+          <span style={{ color: "hsl(var(--text-muted))" }}>{veId}</span>
         </div>
         {(props.isSensitive || props.isLocked) && (
           <div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
@@ -146,7 +148,7 @@ export function AkgTreeVisualizer() {
           </div>
         )}
         {relatedEdges.length > 0 && (
-          <div style={{ marginTop: "2px", color: "#94a3b8" }}>
+          <div style={{ marginTop: "2px", color: "hsl(var(--text-muted))" }}>
             <span style={{ color: "#71717a" }}>Edges ({relatedEdges.length}): </span>
             {relatedEdges.slice(0, 4).map((e) => e.type).join(", ")}
             {relatedEdges.length > 4 ? ` +${relatedEdges.length - 4} more` : ""}

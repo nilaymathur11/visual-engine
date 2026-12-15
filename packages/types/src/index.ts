@@ -25,7 +25,7 @@ export interface MinimalGraphEdge {
 
 export interface VisualCommand {
   id: string;
-  type: "PROP_UPDATE" | "LAYOUT_DRAG" | "TOGGLE_DATABASE" | "CODE_MUTATION";
+  type: "PROP_UPDATE" | "LAYOUT_DRAG" | "TOGGLE_DATABASE" | "CODE_MUTATION" | "STYLE_TOGGLE";
   targetVeId: string;
   payload: {
     field: string;
@@ -64,6 +64,10 @@ export interface VisualEngineContextType {
   setDraftDb: React.Dispatch<React.SetStateAction<any>>;
   draftOffsets: Record<string, { x: number; y: number }>;
   setDraftOffsets: React.Dispatch<React.SetStateAction<Record<string, { x: number; y: number }>>>;
+  draftStyles: Record<string, { bold?: boolean; italic?: boolean }>;
+  setDraftStyles: React.Dispatch<
+    React.SetStateAction<Record<string, { bold?: boolean; italic?: boolean }>>
+  >;
   executeDbMutation: (table: string, field: string, value: any, silent?: boolean) => boolean;
   pushHistoryCommand: (command: VisualCommand) => void;
   undoStack: VisualCommand[];

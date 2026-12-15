@@ -28,6 +28,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     draftDb,
     draftOffsets,
     setDraftOffsets,
+    draftStyles,
     executeDbMutation,
     pushHistoryCommand,
     addLog,
@@ -291,6 +292,41 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       }
     });
   }, [draftOffsets, mode]);
+
+  // Effect to apply draft bold / italic formatting to target elements
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const elements = canvas.querySelectorAll<HTMLElement>("[data-ve-id]");
+    elements.forEach((el) => {
+      const veId = el.getAttribute("data-ve-id");
+      if (!veId) return;
+      const entry = draftStyles[veId];
+      const apply = (
+        key: "bold" | "italic",
+        cssProp: "fontWeight" | "fontStyle",
+        cssValue: string,
+        offValue: string,
+        dataKey: "veOrigFw" | "veOrigFs"
+      ) => {
+        const on = entry ? entry[key] : undefined;
+        const hadOriginal = el.dataset[dataKey] !== undefined;
+        if (mode === "preview" || on === undefined) {
+          if (hadOriginal) {
+            el.style[cssProp] = el.dataset[dataKey] || "";
+            delete el.dataset[dataKey];
+          }
+          return;
+        }
+        if (!hadOriginal) {
+          el.dataset[dataKey] = el.style[cssProp] || "";
+        }
+        el.style[cssProp] = on ? cssValue : offValue;
+      };
+      apply("bold", "fontWeight", "bold", "normal", "veOrigFw");
+      apply("italic", "fontStyle", "italic", "normal", "veOrigFs");
+    });
+  }, [draftStyles, mode, graphNodes]);
 
   // Sync selected outlines rects coordinates
   useEffect(() => {
@@ -683,12 +719,17 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
 
     const html = document.documentElement;
     
-    const forceStudioDark = () => {
-      if (!html.classList.contains("dark")) {
-        html.classList.add("dark");
-      }
-      if (html.classList.contains("light")) {
-        html.classList.remove("light");
+    // Keep the studio on the theme chosen by the theme button (saved in localStorage).
+    // Only touch the class when it really differs, so the observer cannot loop.
+    const applyStudioTheme = () => {
+      const saved =
+        typeof window !== "undefined" ? window.localStorage.getItem("ve_theme") : null;
+      if (saved === "light") {
+        if (!html.classList.contains("light")) html.classList.add("light");
+        if (html.classList.contains("dark")) html.classList.remove("dark");
+      } else {
+        if (!html.classList.contains("dark")) html.classList.add("dark");
+        if (html.classList.contains("light")) html.classList.remove("light");
       }
     };
 
@@ -709,13 +750,13 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               stage.classList.remove("light");
             }
           }
-          forceStudioDark();
+          applyStudioTheme();
         }
       });
     });
 
     observer.observe(html, { attributes: true, attributeFilter: ["class"] });
-    forceStudioDark();
+    applyStudioTheme();
 
     return () => {
       observer.disconnect();
@@ -850,7 +891,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         height: "100dvh",
         width: "100%",
         overflow: "hidden",
-        backgroundColor: "#0c0c0e"
+        backgroundColor: "hsl(var(--bg-main, 240 10% 3.9%))"
       }}
     >
       <TopBar />
@@ -877,7 +918,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
             padding: isMobile ? "8px" : "20px",
             display: "flex",
             flexDirection: "column",
-            backgroundColor: "#0c0c0e",
+            backgroundColor: "hsl(var(--bg-main, 240 10% 3.9%))",
             overflow: "hidden",
             minWidth: 0
           }}
@@ -893,7 +934,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
             <h3
               style={{
                 fontSize: isMobile ? "11px" : "14px",
-                color: "#a1a1aa",
+                color: "hsl(var(--text-muted, 240 5% 65%))",
                 textTransform: "uppercase",
                 letterSpacing: "0.05em",
                 margin: 0
@@ -905,8 +946,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               <span
                 style={{
                   fontSize: "12px",
-                  color: "#00ffff",
-                  background: "rgba(0, 255, 255, 0.08)",
+                  color: "hsl(var(--accent-cyan, 180 100% 50%))",
+                  background: "hsl(var(--accent-cyan, 180 100% 50%) / 0.1)",
                   padding: "2px 8px",
                   borderRadius: "4px"
                 }}
@@ -1006,7 +1047,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
             style={{
               width: "6px",
               cursor: "col-resize",
-              backgroundColor: isResizing ? "hsl(var(--accent-cyan))" : "#27272a",
+              backgroundColor: isResizing ? "hsl(var(--accent-cyan))" : "hsl(var(--border, 240 5% 18%))",
               transition: "background-color 0.15s",
               position: "relative",
               zIndex: 10,
@@ -1016,13 +1057,13 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               flexShrink: 0
             }}
             onMouseOver={(e) => {
-              if (!isResizing) e.currentTarget.style.backgroundColor = "#52525b";
+              if (!isResizing) e.currentTarget.style.backgroundColor = "hsl(var(--text-muted, 240 5% 65%))";
             }}
             onMouseOut={(e) => {
-              if (!isResizing) e.currentTarget.style.backgroundColor = "#27272a";
+              if (!isResizing) e.currentTarget.style.backgroundColor = "hsl(var(--border, 240 5% 18%))";
             }}
           >
-            <div style={{ width: "2px", height: "24px", backgroundColor: "#a1a1aa", borderRadius: "1px" }}></div>
+            <div style={{ width: "2px", height: "24px", backgroundColor: "hsl(var(--text-muted, 240 5% 65%))", borderRadius: "1px" }}></div>
           </div>
         )}
  

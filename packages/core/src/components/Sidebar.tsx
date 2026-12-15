@@ -21,14 +21,14 @@ export function Sidebar() {
           padding: isMobile ? "10px" : isNarrow ? "14px" : "20px",
           display: "flex",
           flexDirection: "column",
-          borderBottom: "1px solid #27272a",
+          borderBottom: "1px solid hsl(var(--border))",
           overflowY: "auto"
         }}
       >
         <h3
           style={{
             fontSize: isMobile ? "11px" : "14px",
-            color: "#a1a1aa",
+            color: "hsl(var(--text-muted))",
             textTransform: "uppercase",
             letterSpacing: "0.05em",
             marginBottom: "12px"

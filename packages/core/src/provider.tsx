@@ -61,6 +61,9 @@ export function VisualEngineProvider({
   const [draftOffsets, setDraftOffsets] = useState<Record<string, { x: number; y: number }>>(
     offsets || {}
   );
+  // Draft text formatting (bold / italic) for elements toggled in the editor.
+  const [draftStyles, setDraftStyles] = useState<Record<string, { bold?: boolean; italic?: boolean }>>({});
+  const [baselineStyles, setBaselineStyles] = useState<Record<string, { bold?: boolean; italic?: boolean }>>({});
 
   // Baseline values last committed by the host app or the database.
   // "Draft unsaved" is only shown when the drafts differ from this baseline.
@@ -452,6 +455,12 @@ export function VisualEngineProvider({
         ...prev,
         [field]: oldValue
       }));
+    } else if (command.type === "STYLE_TOGGLE") {
+      const { field, oldValue } = command.payload;
+      setDraftStyles((prev) => ({
+        ...prev,
+        [command.targetVeId]: { ...prev[command.targetVeId], [field]: oldValue }
+      }));
     } else if (command.type === "CODE_MUTATION") {
       const { field, oldValue, filePath } = command.payload;
       if (filePath) {
@@ -483,6 +492,12 @@ export function VisualEngineProvider({
       setDraftOffsets((prev) => ({
         ...prev,
         [field]: newValue
+      }));
+    } else if (command.type === "STYLE_TOGGLE") {
+      const { field, newValue } = command.payload;
+      setDraftStyles((prev) => ({
+        ...prev,
+        [command.targetVeId]: { ...prev[command.targetVeId], [field]: newValue }
       }));
     } else if (command.type === "CODE_MUTATION") {
       const { field, newValue, filePath } = command.payload;
@@ -574,7 +589,8 @@ export function VisualEngineProvider({
 
   const hasChanges =
     JSON.stringify(baselineDb) !== JSON.stringify(draftDb) ||
-    JSON.stringify(baselineOffsets) !== JSON.stringify(draftOffsets);
+    JSON.stringify(baselineOffsets) !== JSON.stringify(draftOffsets) ||
+    JSON.stringify(baselineStyles) !== JSON.stringify(draftStyles);
 
   const saveChanges = () => {
     triggerConfirm(
@@ -585,6 +601,7 @@ export function VisualEngineProvider({
         setOffsets(draftOffsets);
         setBaselineDb(draftDb);
         setBaselineOffsets(draftOffsets);
+        setBaselineStyles(draftStyles);
 
         setShowAiPopup(false);
         setIntersectedNodes([]);
@@ -599,6 +616,7 @@ export function VisualEngineProvider({
           body: JSON.stringify({
             db: draftDb,
             offsets: draftOffsets,
+            styles: draftStyles,
             secretKey,
             // A retry of the same save must not write twice.
             idempotencyKey:
@@ -631,8 +649,11 @@ export function VisualEngineProvider({
       "Discard Draft Changes",
       "Are you sure you want to discard all visual draft changes?",
       () => {
-        setDraftDb(db);
-        setDraftOffsets(offsets);
+        // Go back to the last saved values. `db` can be an empty prop when the
+        // host app does not pass one, so it must not replace the live draft.
+        setDraftDb(baselineDb);
+        setDraftOffsets(baselineOffsets);
+        setDraftStyles(baselineStyles);
         addLog("warn", "Discarded draft changes.");
       }
     );
@@ -774,6 +795,8 @@ export function VisualEngineProvider({
         setDraftDb,
         draftOffsets,
         setDraftOffsets,
+        draftStyles,
+        setDraftStyles,
         executeDbMutation,
         pushHistoryCommand,
         undoStack,
@@ -820,7 +843,10 @@ export function VisualEngineProvider({
         title={confirmModal.title}
         message={confirmModal.message}
         onConfirm={confirmModal.onConfirm}
-        onCancel={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
+        onCancel={() => {
+          confirmModal.onCancel?.();
+          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+        }}
       />
     </VisualEngineContext.Provider>
   );

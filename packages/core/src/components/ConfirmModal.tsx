@@ -9,11 +9,25 @@ interface ConfirmModalProps {
 }
 
 export function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }: ConfirmModalProps) {
+  // Escape closes the dialog, like a normal dialog.
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onCancel]);
+
   if (!isOpen) return null;
 
   return (
     <div
       data-testid="confirm-modal-overlay"
+      onClick={onCancel}
       style={{
         position: "fixed",
         top: 0,
@@ -25,18 +39,23 @@ export function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }: Co
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        padding: "12px",
         zIndex: 10000
       }}
     >
       <div
         className="glass-panel glow-cyan"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         style={{
-          width: "400px",
+          width: "min(400px, calc(100vw - 24px))",
           padding: "20px",
           display: "flex",
           flexDirection: "column",
           gap: "16px",
-          color: "#fafafa",
+          color: "hsl(var(--text-main, 240 10% 3.9%))",
           boxShadow: "0 10px 30px rgba(0,0,0,0.5)"
         }}
       >
@@ -54,18 +73,25 @@ export function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }: Co
           </h3>
         </div>
 
-        <p style={{ fontSize: "14px", color: "#d1d5db", lineHeight: "1.5", margin: 0 }}>
+        <p
+          style={{
+            fontSize: "14px",
+            color: "hsl(var(--text-main, 240 10% 3.9%) / 0.8)",
+            lineHeight: "1.5",
+            margin: 0
+          }}
+        >
           {message}
         </p>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "4px" }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: "12px", marginTop: "4px" }}>
           <button
             data-testid="confirm-modal-cancel"
             onClick={onCancel}
             style={{
               backgroundColor: "transparent",
-              color: "#fafafa",
-              border: "1px solid #27272a",
+              color: "hsl(var(--text-main, 240 10% 3.9%))",
+              border: "1px solid hsl(var(--border))",
               borderRadius: "6px",
               padding: "8px 16px",
               fontSize: "13px",
@@ -74,7 +100,7 @@ export function ConfirmModal({ isOpen, title, message, onConfirm, onCancel }: Co
               transition: "background-color 0.2s"
             }}
             onMouseOver={(e) =>
-              (e.currentTarget.style.backgroundColor = "rgba(255, 255, 255, 0.05)")
+              (e.currentTarget.style.backgroundColor = "hsl(var(--text-main) / 0.06)")
             }
             onMouseOut={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           >

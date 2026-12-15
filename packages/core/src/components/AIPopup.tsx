@@ -20,6 +20,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     setIsLexicalEdit,
     graphNodes,
     draftDb,
+    draftStyles,
+    setDraftStyles,
     executeDbMutation,
     pushHistoryCommand,
     editorHeight,
@@ -79,6 +81,37 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     });
 
   const hasTextNode = textNodes.length > 0;
+
+  // Bold and Italic change the real look of the selected element.
+  // The change stays in the draft until the user saves or discards it.
+  const toggleTextStyle = (field: "bold" | "italic") => {
+    const activeNode =
+      textNodes.find(
+        (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
+      ) || textNodes[0];
+    if (!activeNode) return;
+    const veId = activeNode.properties.veId || activeNode.id;
+    const el = document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null;
+    const cs = el ? getComputedStyle(el) : null;
+    const looksBold = cs
+      ? cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600
+      : false;
+    const looksItalic = cs ? cs.fontStyle === "italic" || cs.fontStyle === "oblique" : false;
+    const computed = field === "bold" ? looksBold : looksItalic;
+    const stored = draftStyles[veId]?.[field];
+    const current = stored !== undefined ? stored : computed;
+    const next = !current;
+    setDraftStyles((prev) => ({
+      ...prev,
+      [veId]: { ...prev[veId], [field]: next }
+    }));
+    pushHistoryCommand({
+      id: Math.random().toString(36).substr(2, 9),
+      type: "STYLE_TOGGLE",
+      targetVeId: veId,
+      payload: { field, oldValue: stored, newValue: next }
+    });
+  };
 
   const isPageWide = intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:");
   const effectivePositionMode = popupPositionMode;
@@ -235,43 +268,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             }}
           >
             <button
-              onClick={() => {
-                const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
-                if (activeNode) {
-                  const dbTable = activeNode.properties.dbTable;
-                  const dbColumn = activeNode.properties.dbColumn;
-                  const filePath = activeNode.properties.filePath || "";
-                  const veId = activeNode.properties.veId || "";
-                  const textNodeId = veId || activeNode.id;
-
-                  let oldValue = "";
-                  if (dbTable && dbColumn) {
-                    oldValue = draftDb[dbTable]?.[dbColumn] || "";
-                  } else {
-                    oldValue = activeNode.properties.textContent || "";
-                  }
-
-                  const newValue = `**${oldValue}**`;
-
-                  if (dbTable && dbColumn) {
-                    executeDbMutation(dbTable, dbColumn, newValue, true);
-                    pushHistoryCommand({
-                      id: Math.random().toString(36).substr(2, 9),
-                      type: "PROP_UPDATE",
-                      targetVeId: textNodeId,
-                      payload: { field: dbColumn, oldValue, newValue, table: dbTable }
-                    });
-                  } else if (filePath && veId) {
-                    mutateCode(filePath, veId, { text: newValue });
-                    pushHistoryCommand({
-                      id: Math.random().toString(36).substr(2, 9),
-                      type: "CODE_MUTATION",
-                      targetVeId: veId,
-                      payload: { field: "text", oldValue, newValue, filePath }
-                    });
-                  }
-                }
-              }}
+              onClick={() => toggleTextStyle("bold")}
+              title="Bold"
               style={{
                 background: "#18181b",
                 color: "#fafafa",
@@ -287,43 +285,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               B
             </button>
             <button
-              onClick={() => {
-                const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
-                if (activeNode) {
-                  const dbTable = activeNode.properties.dbTable;
-                  const dbColumn = activeNode.properties.dbColumn;
-                  const filePath = activeNode.properties.filePath || "";
-                  const veId = activeNode.properties.veId || "";
-                  const textNodeId = veId || activeNode.id;
-
-                  let oldValue = "";
-                  if (dbTable && dbColumn) {
-                    oldValue = draftDb[dbTable]?.[dbColumn] || "";
-                  } else {
-                    oldValue = activeNode.properties.textContent || "";
-                  }
-
-                  const newValue = `*${oldValue}*`;
-
-                  if (dbTable && dbColumn) {
-                    executeDbMutation(dbTable, dbColumn, newValue, true);
-                    pushHistoryCommand({
-                      id: Math.random().toString(36).substr(2, 9),
-                      type: "PROP_UPDATE",
-                      targetVeId: textNodeId,
-                      payload: { field: dbColumn, oldValue, newValue, table: dbTable }
-                    });
-                  } else if (filePath && veId) {
-                    mutateCode(filePath, veId, { text: newValue });
-                    pushHistoryCommand({
-                      id: Math.random().toString(36).substr(2, 9),
-                      type: "CODE_MUTATION",
-                      targetVeId: veId,
-                      payload: { field: "text", oldValue, newValue, filePath }
-                    });
-                  }
-                }
-              }}
+              onClick={() => toggleTextStyle("italic")}
+              title="Italic"
               style={{
                 background: "#18181b",
                 color: "#fafafa",
@@ -567,7 +530,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             rows={1}
             placeholder={
               isPageWide
-                ? "Ask AI to redesign page (e.g. capitalize, translate)..."
+                ? "Ask AI to redesign the page..."
                 : "Ask AI to modify selection..."
             }
             name="visualengine-ai-prompt"

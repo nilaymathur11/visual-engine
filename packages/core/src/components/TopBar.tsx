@@ -45,6 +45,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
     setAiPopupPosition,
     setPopupPositionMode,
     setIsLexicalEdit,
+    setMarqueeRect,
     addLog
   } = useVisualEngine();
 
@@ -91,6 +92,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
       setPopupPositionMode("below");
       setAiPopupPosition({ x: window.innerWidth / 2 - 140, y: 60 });
       setIsLexicalEdit(false);
+      setMarqueeRect(null);
       addLog("info", "Selected full page workspace node.");
     } else {
       addLog("error", "No active Page node discovered in AST.");

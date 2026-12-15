@@ -38,7 +38,7 @@ function InnerApp() {
           style={{
             fontSize: "28px",
             fontWeight: 800,
-            color: "#1e293b",
+            color: "hsl(var(--text-main))",
             margin: 0,
             display: "inline-block"
           }}>

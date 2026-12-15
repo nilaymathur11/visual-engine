@@ -102,6 +102,8 @@ export class RuntimeKagCompiler {
       const jsxNodeId = `node:jsx:${componentName}:${tagName}:${lineStart}:${colStart}`;
       const className = el.getAttribute("class") || "";
       const textContent = el.textContent ? el.textContent.trim() : "";
+      const dbTable = el.getAttribute("data-ve-db-table");
+      const dbColumn = el.getAttribute("data-ve-db-column");
 
       nodes.push({
         id: jsxNodeId,
@@ -114,7 +116,15 @@ export class RuntimeKagCompiler {
           isSensitive: isSensitiveAttr,
           isLocked: isLockedAttr,
           className,
-          textContent
+          textContent,
+          ...(dbTable && dbColumn
+            ? {
+                dbTable,
+                dbColumn,
+                dbRecordId: el.getAttribute("data-ve-db-record-id") || "rec_10293",
+                dbShardId: el.getAttribute("data-ve-db-shard-id") || "region_us_east"
+              }
+            : {})
         }
       });
 
@@ -126,9 +136,6 @@ export class RuntimeKagCompiler {
       });
 
       // 5. Create DatabaseColumn Node & Edge if bindings exist
-      const dbTable = el.getAttribute("data-ve-db-table");
-      const dbColumn = el.getAttribute("data-ve-db-column");
-
       if (dbTable && dbColumn) {
         const dbNodeId = `node:database:${dbTable}:${dbColumn}`;
         if (!createdDbColumns.has(dbNodeId)) {
