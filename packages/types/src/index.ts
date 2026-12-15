@@ -87,8 +87,8 @@ export interface VisualEngineContextType {
     onCancel?: () => void
   ) => void;
   hasChanges: boolean;
-  saveChanges: () => void;
-  discardChanges: () => void;
+  saveChanges: (skipConfirm?: boolean) => void;
+  discardChanges: (skipConfirm?: boolean) => void;
   isAiLoading: boolean;
   setIsAiLoading: (loading: boolean) => void;
   aiPrompt: string;
@@ -112,7 +112,7 @@ export interface VisualEngineContextType {
   mutateCode: (
     filePath: string,
     veId: string,
-    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+    mutations: { text?: string; oldText?: string; className?: string; style?: Record<string, unknown> }
   ) => Promise<boolean>;
   publishChanges: () => void;
   /**

@@ -361,15 +361,31 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     if (mode !== "edit") return;
 
     const target = e.target as HTMLElement;
+    if (
+      target.closest(".selection-marquee") ||
+      target.closest(".floating-ai-popup-wrapper") ||
+      target.closest(".floating-ai-popup") ||
+      target.closest(".ve-overlay")
+    ) {
+      setHoveredRect(null);
+      return;
+    }
+
+    // Prefer the deepest semantic element under cursor if not yet tagged
+    const semanticTarget = target.closest(
+      "button, a, h1, h2, h3, h4, h5, h6, p, span, strong, em, label, input, textarea, li"
+    ) as HTMLElement | null;
+    if (semanticTarget && !semanticTarget.hasAttribute("data-ve-id") && canvasRef.current?.contains(semanticTarget)) {
+      const pathPattern = window.location.pathname || "/";
+      const pageFile = pathPattern === "/" ? "app/page.tsx" : `app${pathPattern}/page.tsx`;
+      const tag = semanticTarget.tagName.toLowerCase();
+      semanticTarget.setAttribute("data-ve-id", `${pageFile}:PageView:${tag}:${Date.now() % 100000}:1`);
+    }
+
     const veEl = target.closest("[data-ve-id]") as HTMLElement | null;
 
     if (veEl && canvasRef.current) {
-      if (
-        veEl === canvasRef.current ||
-        veEl.closest(".selection-marquee") ||
-        veEl.closest(".floating-ai-popup") ||
-        veEl.closest(".ve-overlay")
-      ) {
+      if (veEl === canvasRef.current) {
         setHoveredRect(null);
         return;
       }
@@ -447,20 +463,36 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         setMarqueeRect({ left: relLeft, top: relTop, width, height });
 
         const elements = container.querySelectorAll("[data-ve-id]");
-        const intersected: string[] = [];
+        const overlappingEls: HTMLElement[] = [];
         elements.forEach((el) => {
-          const elRect = el.getBoundingClientRect();
+          const htmlEl = el as HTMLElement;
+          if (
+            htmlEl.closest(".ve-overlay") ||
+            htmlEl.closest(".floating-ai-popup-wrapper") ||
+            htmlEl.closest(".ve-portal-root") ||
+            htmlEl.closest(".selection-marquee")
+          ) {
+            return;
+          }
+          const elRect = htmlEl.getBoundingClientRect();
           const overlap = !(
             elRect.right < left ||
             elRect.left > right ||
             elRect.bottom < top ||
             elRect.top > bottom
           );
-          const veId = el.getAttribute("data-ve-id");
-          if (overlap && veId) {
-            intersected.push(veId);
+          if (overlap && htmlEl.getAttribute("data-ve-id")) {
+            overlappingEls.push(htmlEl);
           }
         });
+
+        // Keep only the innermost overlapping elements so outer wrapper divs don't swallow leaf selections
+        const innermostEls = overlappingEls.filter(
+          (el) => !overlappingEls.some((other) => other !== el && el.contains(other))
+        );
+        const intersected = innermostEls
+          .map((el) => el.getAttribute("data-ve-id"))
+          .filter((id): id is string => !!id);
 
         if (intersected.length > 0) {
           setIntersectedNodes(intersected);
@@ -673,6 +705,9 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     const originalInsertBefore = document.body.insertBefore;
 
     const redirectNode = (node: Node) => {
+      if (node instanceof HTMLElement && node.classList.contains("ve-global-modal")) {
+        return document.body;
+      }
       if (
         node instanceof HTMLElement &&
         (node.getAttribute("data-radix-portal") !== null ||
@@ -770,17 +805,39 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
 
     // Only the selected elements leave the browser. No file paths, no other pages.
     const targets = intersectedNodes
-      .map((nodeId) => graphNodes.find((n) => n.id === nodeId || n.properties.veId === nodeId))
-      .filter((n): n is any => !!n)
-      .map((n) => ({
-        veId: n.properties.veId || n.id,
-        filePath: n.properties.filePath,
-        tagName: n.properties.tagName,
-        text: n.properties.textContent,
-        dbTable: n.properties.dbTable,
-        dbColumn: n.properties.dbColumn
-      }))
-      .filter((t) => !!t.veId);
+      .map((nodeId) => {
+        const n = graphNodes.find((g) => g.id === nodeId || g.properties.veId === nodeId);
+        if (n) {
+          return {
+            veId: n.properties.veId || n.id,
+            filePath: n.properties.filePath,
+            tagName: n.properties.tagName,
+            text: n.properties.textContent,
+            dbTable: n.properties.dbTable,
+            dbColumn: n.properties.dbColumn
+          };
+        }
+        const domEl = document.querySelector(
+          `[data-ve-id="${CSS.escape(nodeId)}"]`
+        ) as HTMLElement | null;
+        if (!domEl) return null;
+        const directText = Array.from(domEl.childNodes)
+          .filter((c) => c.nodeType === Node.TEXT_NODE)
+          .map((c) => c.textContent?.trim() || "")
+          .filter(Boolean)
+          .join(" ");
+        const text =
+          domEl.children.length === 0 ? (domEl.innerText || domEl.textContent || "").trim() : directText;
+        return {
+          veId: nodeId,
+          filePath: nodeId.split(":")[0] || "app/page.tsx",
+          tagName: domEl.tagName.toLowerCase(),
+          text,
+          dbTable: domEl.getAttribute("data-ve-db-table") || undefined,
+          dbColumn: domEl.getAttribute("data-ve-db-column") || undefined
+        };
+      })
+      .filter((t): t is NonNullable<typeof t> => !!t && !!t.veId);
 
     try {
       const result = await runAiPrompt(aiPrompt, targets);
@@ -799,18 +856,19 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         const node = graphNodes.find(
           (n) => n.properties.veId === edit.veId || n.id === edit.veId
         );
-        if (!node) continue;
+        const veId = node?.properties.veId || edit.veId;
+        const filePath = node?.properties.filePath || (veId ? veId.split(":")[0] : undefined);
 
         // A value that lives in the database goes to the database.
         if (edit.dbTable && edit.dbColumn) {
           const oldValue =
-            draftDb?.[edit.dbTable]?.[edit.dbColumn] ?? node.properties.textContent ?? "";
+            draftDb?.[edit.dbTable]?.[edit.dbColumn] ?? node?.properties.textContent ?? "";
           const ok = executeDbMutation(edit.dbTable, edit.dbColumn, edit.dbValue, true);
           if (ok) {
             pushHistoryCommand({
               id: Math.random().toString(36).substr(2, 9),
               type: "PROP_UPDATE",
-              targetVeId: node.properties.veId || node.id,
+              targetVeId: veId,
               payload: {
                 field: edit.dbColumn,
                 oldValue,
@@ -823,43 +881,55 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           continue;
         }
 
-        if (!node.properties.filePath || !node.properties.veId) continue;
+        if (!filePath || !veId) continue;
         const domEl = document.querySelector(
-          `[data-ve-id="${CSS.escape(node.properties.veId)}"]`
+          `[data-ve-id="${CSS.escape(veId)}"]`
         ) as HTMLElement | null;
         const oldText =
           domEl && domEl.children.length === 0
             ? domEl.innerText
-            : (node.properties.textContent ?? "");
+            : (node?.properties.textContent ?? "");
         const oldClassName = domEl?.getAttribute("class") ?? undefined;
-        const ok = await mutateCode(node.properties.filePath, node.properties.veId, {
+        const ok = await mutateCode(filePath, veId, {
           text: edit.text,
+          oldText,
           className: edit.className,
           style: edit.style
         });
         if (ok) {
+          if (domEl) {
+            if (edit.text !== undefined && domEl.children.length === 0) {
+              domEl.innerText = edit.text;
+            }
+            if (edit.className !== undefined) {
+              domEl.className = edit.className;
+            }
+            if (edit.style && typeof edit.style === "object") {
+              Object.assign(domEl.style, edit.style);
+            }
+          }
           if (edit.text !== undefined) {
             pushHistoryCommand({
               id: Math.random().toString(36).substr(2, 9),
               type: "CODE_MUTATION",
-              targetVeId: node.properties.veId,
+              targetVeId: veId,
               payload: {
                 field: "text",
                 oldValue: oldText,
                 newValue: edit.text,
-                filePath: node.properties.filePath
+                filePath
               }
             });
           } else if (edit.className !== undefined) {
             pushHistoryCommand({
               id: Math.random().toString(36).substr(2, 9),
               type: "CODE_MUTATION",
-              targetVeId: node.properties.veId,
+              targetVeId: veId,
               payload: {
                 field: "className",
                 oldValue: oldClassName,
                 newValue: edit.className,
-                filePath: node.properties.filePath
+                filePath
               }
             });
           }
@@ -952,7 +1022,10 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                   borderRadius: "4px"
                 }}
               >
-                Active Port: 3000
+                Active Port:{" "}
+                {typeof window !== "undefined"
+                  ? window.location.port || (window.location.protocol === "https:" ? "443" : "80")
+                  : "3000"}
               </span>
             )}
           </div>
@@ -975,6 +1048,20 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
               onMouseDown={handleCanvasMouseDown}
               onMouseMove={handleCanvasMouseMove}
               onMouseLeave={handleCanvasMouseLeave}
+              onClickCapture={(e) => {
+                if (mode !== "edit") return;
+                const target = e.target as HTMLElement | null;
+                if (
+                  target?.closest(".floating-ai-popup-wrapper") ||
+                  target?.closest(".drag-handle") ||
+                  target?.closest(".ve-overlay") ||
+                  target?.isContentEditable
+                ) {
+                  return;
+                }
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               style={{
                 flex: 1,
                 padding: isMobile ? "10px" : "30px",

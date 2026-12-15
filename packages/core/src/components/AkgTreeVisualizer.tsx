@@ -80,7 +80,7 @@ export function AkgTreeVisualizer() {
       liveText = String(draftDb[props.dbTable][props.dbColumn]);
     } else if (typeof document !== "undefined" && props.veId) {
       const domEl = document.querySelector(`[data-ve-id="${CSS.escape(props.veId)}"]`) as HTMLElement | null;
-      if (domEl && domEl.innerText) {
+      if (domEl && domEl.children.length === 0 && domEl.innerText) {
         liveText = domEl.innerText.trim();
       }
     }
@@ -269,14 +269,22 @@ export function AkgTreeVisualizer() {
                             <FileCode size={13} style={{ color: "#fbbf24" }} />
                           )}
                         </span>
-                        <span className="tree-row-content">
+                        <span className="tree-row-content" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {node.type === "Route"
                             ? `Route: ${node.properties.pathPattern}`
                             : node.type === "Page"
                               ? `Page: ${node.properties.filePath}`
                               : node.type === "Component"
                                 ? `Component: ${node.properties.name}`
-                                : `${node.properties.tagName} (${node.properties.veId.split(":").pop()})`}
+                                : (() => {
+                                    const tag = node.properties.tagName;
+                                    const rawText = (node.properties.textContent || "").trim().replace(/\s+/g, " ");
+                                    if (rawText) {
+                                      const preview = rawText.length > 28 ? `${rawText.slice(0, 28)}…` : rawText;
+                                      return `${tag} · "${preview}"`;
+                                    }
+                                    return `${tag} (${node.properties.veId.split(":").slice(-2, -1)[0] || "el"})`;
+                                  })()}
                         </span>
                       </div>
                       {isNodeExpanded && renderNodeDetails(node)}

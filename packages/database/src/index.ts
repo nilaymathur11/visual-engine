@@ -18,7 +18,8 @@ let cachedClient: PrismaLicenceClient | null = null;
  */
 async function getPrismaClient(): Promise<PrismaLicenceClient> {
   if (cachedClient) return cachedClient;
-  const mod: any = await import("@prisma/client");
+  const prismaPkg = "@prisma/client";
+  const mod: any = await import(/* webpackIgnore: true */ prismaPkg);
   cachedClient = new mod.PrismaClient({
     datasources: {
       db: {

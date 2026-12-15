@@ -339,6 +339,47 @@ export class VisualEngineServerCore {
     }
   }
 
+  private static findSourceFileByText(rootDir: string, oldText: string): string | null {
+    const trimmed = oldText.trim();
+    if (!trimmed) return null;
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`>\\s*${escaped}\\s*<`);
+    const searchRoots = ["app", "components", "src", "pages"];
+    const walk = (dir: string): string | null => {
+      if (!fs.existsSync(dir)) return null;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (
+          entry.name === "node_modules" ||
+          entry.name === ".next" ||
+          entry.name === "dist" ||
+          entry.name.startsWith(".")
+        ) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          const hit = walk(full);
+          if (hit) return hit;
+        } else if (/\.(tsx|jsx)$/.test(entry.name)) {
+          try {
+            const content = fs.readFileSync(full, "utf-8");
+            if (regex.test(content)) {
+              return path.relative(rootDir, full).split(path.sep).join("/");
+            }
+          } catch {
+            // Skip unreadable files
+          }
+        }
+      }
+      return null;
+    };
+    for (const sub of searchRoots) {
+      const hit = walk(path.join(rootDir, sub));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   public static async injectEditAuthorizedScript(
     html: string,
     urlPath: string,
@@ -632,6 +673,7 @@ export class VisualEngineServerCore {
 
           const mutations = {
             text: typeof text === "string" ? text : undefined,
+            oldText: typeof payload.oldText === "string" ? payload.oldText : undefined,
             className: typeof className === "string" ? className : undefined,
             style: style as Record<string, unknown> | undefined
           };
@@ -640,18 +682,25 @@ export class VisualEngineServerCore {
 
           if (isLocal) {
             const safe = resolveSafePath(process.cwd(), filePath);
-            if (!safe.ok || !safe.fullPath) {
-              res.end(JSON.stringify({ success: false, error: safe.error }));
-              return;
-            }
-            if (!fs.existsSync(safe.fullPath)) {
-              res.end(JSON.stringify({ success: false, error: "File not found" }));
-              return;
+            if (safe.ok && safe.fullPath && fs.existsSync(safe.fullPath)) {
+              const before = fs.readFileSync(safe.fullPath, "utf-8");
+              const updated = this.mutateCodeString(before, veId, mutations);
+              if (updated !== before) {
+                fs.writeFileSync(safe.fullPath, updated, "utf-8");
+                await OverrideRegistry.registerOverride(veId, filePath, mutations, "draft");
+                Metrics.inc("code.mutation.local");
+                console.log(`[VisualEngine] Local code file mutated successfully: ${safe.fullPath}`);
+                res.end(JSON.stringify({ success: true, local: true, fileHash: sha256(updated) }));
+                return;
+              }
             }
 
-            const before = fs.readFileSync(safe.fullPath, "utf-8");
-            const updated = this.mutateCodeString(before, veId, mutations);
-            if (updated === before) {
+            // Fallback for runtime-discovered DOM elements (e.g. Next.js Turbopack without Babel line:col)
+            const ok = await OverrideRegistry.registerOverride(veId, filePath, mutations, "draft");
+            if (ok) {
+              Metrics.inc("code.mutation.draft");
+              res.end(JSON.stringify({ success: true, local: false, status: "draft" }));
+            } else {
               Metrics.inc("code.mutation.no_match");
               res.end(
                 JSON.stringify({
@@ -659,13 +708,7 @@ export class VisualEngineServerCore {
                   error: "No matching element found in the file. Reload the page and try again."
                 })
               );
-              return;
             }
-
-            fs.writeFileSync(safe.fullPath, updated, "utf-8");
-            Metrics.inc("code.mutation.local");
-            console.log(`[VisualEngine] Local code file mutated successfully: ${safe.fullPath}`);
-            res.end(JSON.stringify({ success: true, local: true, fileHash: sha256(updated) }));
           } else {
             const ok = await OverrideRegistry.registerOverride(veId, filePath, mutations, "draft");
             if (ok) {
@@ -701,35 +744,38 @@ export class VisualEngineServerCore {
           const isLocal = isLocalHost(req.headers.host);
           const drafts = await OverrideRegistry.getOverridesByStatus("draft");
           const draftList = Object.values(drafts);
+          const hasClientDrafts =
+            (payload.offsets && Object.keys(payload.offsets).length > 0) ||
+            (payload.styles && Object.keys(payload.styles).length > 0) ||
+            (payload.overrides && Object.keys(payload.overrides).length > 0);
 
-          if (draftList.length === 0) {
+          if (draftList.length === 0 && !hasClientDrafts) {
             res.end(JSON.stringify({ success: true, message: "No drafts to publish" }));
-            return;
-          }
-
-          if (isLocal) {
-            // Local worktree mode: the drafts are already written to disk.
-            await OverrideRegistry.promoteDrafts();
-            Metrics.inc("publish.local");
-            res.end(
-              JSON.stringify({
-                success: true,
-                local: true,
-                message: "Local publish complete. Drafts promoted to live."
-              })
-            );
             return;
           }
 
           const config = loadConfig();
           const repo = GitSyncService.getRepository();
+
           if (!repo) {
+            if (isLocal) {
+              await OverrideRegistry.promoteDrafts();
+              Metrics.inc("publish.local");
+              res.end(
+                JSON.stringify({
+                  success: true,
+                  local: true,
+                  message: "Local publish complete. Drafts promoted to live."
+                })
+              );
+              return;
+            }
             Metrics.inc("publish.no_git");
             res.end(
               JSON.stringify({
                 success: false,
                 error:
-                  "Git is not configured. Set the repository URL and token environment variables, or publish from localhost."
+                  "Git is not configured. Set GITHUB_REPO_URL and GITHUB_TOKEN in your .env, or publish from localhost."
               })
             );
             return;
@@ -793,11 +839,27 @@ export class VisualEngineServerCore {
             }
 
             if (updated === fileContent) {
-              results.push({
-                filePath,
-                ok: false,
-                error: "No changes were produced for this file"
-              });
+              // Runtime-DOM / Turbopack fallback: search real .tsx/.jsx files for oldText
+              for (const draft of fileDrafts) {
+                const oldText = (draft as any).oldText as string | undefined;
+                if (!oldText || draft.text === undefined) continue;
+                const matchedPath = this.findSourceFileByText(process.cwd(), oldText);
+                if (!matchedPath) continue;
+                const realContent = await GitSyncService.getFileContent(matchedPath, baseBranch);
+                if (!realContent) continue;
+                const escaped = oldText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const jsxTextRegex = new RegExp(`(>\\s*)${escaped}(\\s*<)`);
+                const patched = realContent.replace(jsxTextRegex, `$1${draft.text}$2`);
+                if (patched !== realContent) {
+                  const commit = await GitSyncService.commitFileChange(
+                    matchedPath,
+                    patched,
+                    `VisualEngine: update text in ${matchedPath}`,
+                    { branch: publishBranch, createBranchFrom: baseBranch }
+                  );
+                  results.push({ filePath: matchedPath, ok: commit.ok, error: commit.error });
+                }
+              }
               continue;
             }
 
@@ -810,13 +872,42 @@ export class VisualEngineServerCore {
             results.push({ filePath, ok: commit.ok, error: commit.error });
           }
 
+          // If no .tsx file was directly patched (e.g. Next.js Turbopack runtime-DOM edits, offsets, or styles),
+          // commit .visualengine-overrides.json to the publish branch so the branch & PR are created end-to-end.
+          if (results.length === 0) {
+            const overridesPayload = JSON.stringify(
+              {
+                publishedAt: new Date().toISOString(),
+                drafts: draftList,
+                offsets: payload.offsets || {},
+                styles: payload.styles || {},
+                overrides: payload.overrides || {}
+              },
+              null,
+              2
+            );
+            const commit = await GitSyncService.commitFileChange(
+              ".visualengine-overrides.json",
+              overridesPayload,
+              "VisualEngine: publish visual overrides",
+              { branch: publishBranch, createBranchFrom: baseBranch }
+            );
+            results.push({
+              filePath: ".visualengine-overrides.json",
+              ok: commit.ok,
+              error: commit.error
+            });
+          }
+
           const failed = results.filter((result) => !result.ok);
-          if (failed.length > 0) {
+          if (failed.length > 0 || !results.some((r) => r.ok)) {
             Metrics.inc("publish.failed");
             res.end(
               JSON.stringify({
                 success: false,
-                error: "Publish stopped. Some files failed. No drafts were promoted.",
+                error:
+                  failed[0]?.error ||
+                  "Publish stopped. Some files failed. No drafts were promoted.",
                 files: results
               })
             );
@@ -868,15 +959,16 @@ export class VisualEngineServerCore {
         return true;
       }
       res.setHeader("Content-Type", "application/json");
+      const gitConfigured = Boolean(GitSyncService.getRepository());
       if (fs.existsSync(configPath)) {
         try {
           const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-          res.end(JSON.stringify(redactSecrets(parsed)));
+          res.end(JSON.stringify(Object.assign({}, redactSecrets(parsed), { gitConfigured })));
         } catch {
-          res.end(JSON.stringify({ scale: "small" }));
+          res.end(JSON.stringify({ scale: "small", gitConfigured }));
         }
       } else {
-        res.end(JSON.stringify({ scale: "small" }));
+        res.end(JSON.stringify({ scale: "small", gitConfigured }));
       }
       return true;
     }

@@ -6,6 +6,9 @@ import { visualEngineBabelPlugin } from "@visualengine/provider-react";
 export function withVisualEngine(nextConfig: any = {}) {
   return {
     ...nextConfig,
+    serverExternalPackages: Array.from(
+      new Set([...(nextConfig.serverExternalPackages || []), "@prisma/client", "babel-loader"])
+    ),
     webpack(config: any, options: any) {
       // Inject Babel loader with visualEngineBabelPlugin for codebase instrumentation
       config.module.rules.push({

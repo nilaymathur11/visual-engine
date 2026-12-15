@@ -43,6 +43,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
 
   const popupRef = React.useRef<HTMLDivElement>(null);
   const [clampedX, setClampedX] = React.useState(aiPopupPosition ? aiPopupPosition.x : 0);
+  const [confirmAction, setConfirmAction] = React.useState<"save" | "discard" | null>(null);
   const [localTextDraft, setLocalTextDraft] = React.useState<string | null>(null);
   const [selectedEditNodeId, setSelectedEditNodeId] = React.useState<string | null>(null);
 
@@ -353,7 +354,14 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
               currentValue = draftDb[dbTable]?.[dbColumn] || "";
             } else {
               isCodeOverride = true;
-              currentValue = activeNode.properties.textContent || "";
+              const liveDomEl =
+                typeof document !== "undefined" && veId
+                  ? (document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null)
+                  : null;
+              currentValue =
+                liveDomEl && liveDomEl.children.length === 0
+                  ? liveDomEl.innerText
+                  : (activeNode.properties.textContent || "");
             }
 
             const displayValue = localTextDraft !== null ? localTextDraft : currentValue;
@@ -425,39 +433,6 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                   onFocus={(e) => setFocusedOldValue(e.target.value)}
                   onChange={(e) => {
                     setLocalTextDraft(e.target.value);
-                    if (!isCodeOverride && dbTable && dbColumn) {
-                      executeDbMutation(dbTable, dbColumn, e.target.value, true);
-                    }
-                  }}
-                  onBlur={(e) => {
-                    if (focusedOldValue !== e.target.value) {
-                      if (!isCodeOverride && dbTable && dbColumn) {
-                        pushHistoryCommand({
-                          id: Math.random().toString(36).substr(2, 9),
-                          type: "PROP_UPDATE",
-                          targetVeId: textNodeId,
-                          payload: {
-                            field: dbColumn,
-                            oldValue: focusedOldValue,
-                            newValue: e.target.value,
-                            table: dbTable
-                          }
-                        });
-                      } else if (isCodeOverride && filePath && veId) {
-                        mutateCode(filePath, veId, { text: e.target.value });
-                        pushHistoryCommand({
-                          id: Math.random().toString(36).substr(2, 9),
-                          type: "CODE_MUTATION",
-                          targetVeId: veId,
-                          payload: {
-                            field: "text",
-                            oldValue: focusedOldValue,
-                            newValue: e.target.value,
-                            filePath
-                          }
-                        });
-                      }
-                    }
                   }}
                   style={{
                     width: "100%",
@@ -663,64 +638,150 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     </div>
 
     {/* Free-floating Save & Discard Controls Block in the Air */}
-    {hasChanges && (
+    {(hasChanges || (isLexicalEdit && localTextDraft !== null)) && (
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          backgroundColor: "rgba(9, 9, 11, 0.8)",
+          backgroundColor: "rgba(9, 9, 11, 0.92)",
           backdropFilter: "blur(12px)",
-          border: "1px solid rgba(255, 255, 255, 0.08)",
+          border: "1px solid rgba(255, 255, 255, 0.12)",
           borderRadius: "10px",
           padding: "10px 14px",
           boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.3)",
           pointerEvents: "auto"
         }}
       >
-        <span style={{ fontSize: "11px", display: "flex", alignItems: "center", gap: "4px" }}>
-          <AlertTriangle size={13} style={{ color: "#22d3ee" }} />
-          <span style={{ color: "#22d3ee", fontWeight: 600 }}>Unsaved draft</span>
-        </span>
-        <div style={{ display: "flex", gap: "8px" }}>
-          <button
-            onClick={discardChanges}
-            className="ai-popup-btn-secondary"
-            style={{
-              backgroundColor: "transparent",
-              color: "#ef4444",
-              border: "1px solid rgba(239, 68, 68, 0.4)",
-              borderRadius: "6px",
-              padding: "4px 10px",
-              fontSize: "11px",
-              fontWeight: 600,
-              cursor: "pointer"
-            }}
-          >
-            Discard
-          </button>
-          <button
-            onClick={saveChanges}
-            className="ai-popup-btn"
-            style={{
-              backgroundColor: "#06b6d4",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: "6px",
-              padding: "4px 12px",
-              fontSize: "11px",
-              fontWeight: 700,
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
-              boxShadow: "0 0 10px rgba(6, 182, 212, 0.3)"
-            }}
-          >
-            <Save size={12} />
-            <span>Save</span>
-          </button>
-        </div>
+        {confirmAction ? (
+          <>
+            <span style={{ fontSize: "11px", color: "#fafafa", fontWeight: 600 }}>
+              {confirmAction === "save" ? "Save draft changes?" : "Discard all drafts?"}
+            </span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="ai-popup-btn-secondary"
+                style={{
+                  backgroundColor: "transparent",
+                  color: "#a1a1aa",
+                  border: "1px solid #3f3f46",
+                  borderRadius: "6px",
+                  padding: "4px 10px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  if (action === "save") {
+                    if (isLexicalEdit && localTextDraft !== null) {
+                      const activeNode =
+                        textNodes.find(
+                          (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
+                        ) || textNodes[0];
+                      const dbTable = activeNode?.properties?.dbTable;
+                      const dbColumn = activeNode?.properties?.dbColumn;
+                      const fp = activeNode?.properties?.filePath;
+                      const vid = activeNode?.properties?.veId;
+                      const tid = vid || activeNode?.id || "";
+                      const oldVal =
+                        focusedOldValue ??
+                        (dbTable && dbColumn ? draftDb?.[dbTable]?.[dbColumn] : activeNode?.properties?.textContent) ??
+                        "";
+                      if (dbTable && dbColumn) {
+                        executeDbMutation(dbTable, dbColumn, localTextDraft, true);
+                        pushHistoryCommand({
+                          id: Math.random().toString(36).substr(2, 9),
+                          type: "PROP_UPDATE",
+                          targetVeId: tid,
+                          payload: { field: dbColumn, oldValue: oldVal, newValue: localTextDraft, table: dbTable }
+                        });
+                      } else if (fp && vid) {
+                        await mutateCode(fp, vid, { text: localTextDraft, oldText: String(oldVal) });
+                        pushHistoryCommand({
+                          id: Math.random().toString(36).substr(2, 9),
+                          type: "CODE_MUTATION",
+                          targetVeId: vid,
+                          payload: { field: "text", oldValue: oldVal, newValue: localTextDraft, filePath: fp }
+                        });
+                      }
+                      setLocalTextDraft(null);
+                    }
+                    saveChanges(true);
+                  } else {
+                    setLocalTextDraft(null);
+                    discardChanges(true);
+                  }
+                }}
+                className="ai-popup-btn"
+                style={{
+                  backgroundColor: confirmAction === "discard" ? "#ef4444" : "#06b6d4",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  cursor: "pointer"
+                }}
+              >
+                Confirm
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <span style={{ fontSize: "11px", display: "flex", alignItems: "center", gap: "4px" }}>
+              <AlertTriangle size={13} style={{ color: "#22d3ee" }} />
+              <span style={{ color: "#22d3ee", fontWeight: 600 }}>Unsaved draft</span>
+            </span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                onClick={() => setConfirmAction("discard")}
+                className="ai-popup-btn-secondary"
+                style={{
+                  backgroundColor: "transparent",
+                  color: "#ef4444",
+                  border: "1px solid rgba(239, 68, 68, 0.4)",
+                  borderRadius: "6px",
+                  padding: "4px 10px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Discard
+              </button>
+              <button
+                onClick={() => setConfirmAction("save")}
+                className="ai-popup-btn"
+                style={{
+                  backgroundColor: "#06b6d4",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "4px 12px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  boxShadow: "0 0 10px rgba(6, 182, 212, 0.3)"
+                }}
+              >
+                <Save size={12} />
+                <span>Save</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     )}
   </div>

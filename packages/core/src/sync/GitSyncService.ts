@@ -25,10 +25,11 @@ export class GitSyncService {
    */
   public static getRepository(): GitRepository | null {
     const config = loadConfig();
-    if (!config.git || config.git.provider !== "github") return null;
+    if (config.git && config.git.provider !== "github") return null;
 
-    const { repoUrlEnvVar, tokenEnvVar, branch = "main" } = config.git;
-    if (!repoUrlEnvVar || !tokenEnvVar) return null;
+    const repoUrlEnvVar = config.git?.repoUrlEnvVar || "GITHUB_REPO_URL";
+    const tokenEnvVar = config.git?.tokenEnvVar || "GITHUB_TOKEN";
+    const branch = config.git?.branch || getSecret("GITHUB_BRANCH") || "main";
 
     const repoUrl = getSecret(repoUrlEnvVar);
     const token = getSecret(tokenEnvVar);

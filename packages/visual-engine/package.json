@@ -1,6 +1,6 @@
 {
   "name": "@visualengine/studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Click on a live React page, edit it, and save the change to your code or your database.",
   "license": "MIT",
   "type": "module",

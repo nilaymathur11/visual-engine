@@ -136,12 +136,16 @@ export function VisualEngineProvider({
     isOpen: boolean;
     title: string;
     message: string;
+    status?: "confirm" | "loading" | "success" | "error";
+    branch?: string;
+    pullRequestUrl?: string | null;
     onConfirm: () => void;
     onCancel?: () => void;
   }>({
     isOpen: false,
     title: "",
     message: "",
+    status: "confirm",
     onConfirm: () => {}
   });
 
@@ -619,87 +623,108 @@ export function VisualEngineProvider({
   const hasChanges =
     JSON.stringify(baselineDb) !== JSON.stringify(draftDb) ||
     JSON.stringify(baselineOffsets) !== JSON.stringify(draftOffsets) ||
-    JSON.stringify(baselineStyles) !== JSON.stringify(draftStyles);
+    JSON.stringify(baselineStyles) !== JSON.stringify(draftStyles) ||
+    Object.keys(localOverrides).length > 0;
 
-  const saveChanges = () => {
+  const performSave = () => {
+    setDb(draftDb);
+    setOffsets(draftOffsets);
+    setBaselineDb(draftDb);
+    setBaselineOffsets(draftOffsets);
+    setBaselineStyles(draftStyles);
+
+    setShowAiPopup(false);
+    setIntersectedNodes([]);
+    setMarqueeRect(null);
+
+    fetch("/api/visualengine/save", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(sessionToken ? { "x-ve-token": sessionToken } : {})
+      },
+      body: JSON.stringify({
+        db: draftDb,
+        offsets: draftOffsets,
+        styles: draftStyles,
+        secretKey,
+        // A retry of the same save must not write twice.
+        idempotencyKey:
+          typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `save-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        pageUrl: typeof window !== "undefined" ? window.location.href : undefined
+      })
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success) {
+          addLog(
+            "success",
+            "[Write-Through] Transaction committed to PostgreSQL master and caches evicted."
+          );
+        } else {
+          addLog("error", `[Write-Through] Master database query failed: ${data.error}`);
+        }
+      })
+      .catch(() => {
+        addLog("success", `Saved changes locally. Committed draft transaction.`);
+      });
+  };
+
+  const saveChanges = (skipConfirm = false) => {
+    if (skipConfirm) {
+      performSave();
+      return;
+    }
     triggerConfirm(
       "Save All Changes",
       "Are you sure you want to save all visual draft changes to the database and layout config?",
-      () => {
-        setDb(draftDb);
-        setOffsets(draftOffsets);
-        setBaselineDb(draftDb);
-        setBaselineOffsets(draftOffsets);
-        setBaselineStyles(draftStyles);
-
-        setShowAiPopup(false);
-        setIntersectedNodes([]);
-        setMarqueeRect(null);
-
-        fetch("/api/visualengine/save", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(sessionToken ? { "x-ve-token": sessionToken } : {})
-          },
-          body: JSON.stringify({
-            db: draftDb,
-            offsets: draftOffsets,
-            styles: draftStyles,
-            secretKey,
-            // A retry of the same save must not write twice.
-            idempotencyKey:
-              typeof crypto !== "undefined" && "randomUUID" in crypto
-                ? crypto.randomUUID()
-                : `save-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-            pageUrl: typeof window !== "undefined" ? window.location.href : undefined
-          })
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.success) {
-              addLog(
-                "success",
-                "[Write-Through] Transaction committed to PostgreSQL master and caches evicted."
-              );
-            } else {
-              addLog("error", `[Write-Through] Master database query failed: ${data.error}`);
-            }
-          })
-          .catch((err) => {
-            addLog("success", `Saved changes locally. Committed draft transaction.`);
-          });
-      }
+      performSave
     );
   };
 
-  const discardChanges = () => {
+  const performDiscard = () => {
+    // Go back to the last saved values. `db` can be an empty prop when the
+    // host app does not pass one, so it must not replace the live draft.
+    setDraftDb(baselineDb);
+    setDraftOffsets(baselineOffsets);
+    setDraftStyles(baselineStyles);
+    addLog("warn", "Discarded draft changes.");
+  };
+
+  const discardChanges = (skipConfirm = false) => {
+    if (skipConfirm) {
+      performDiscard();
+      return;
+    }
     triggerConfirm(
       "Discard Draft Changes",
       "Are you sure you want to discard all visual draft changes?",
-      () => {
-        // Go back to the last saved values. `db` can be an empty prop when the
-        // host app does not pass one, so it must not replace the live draft.
-        setDraftDb(baselineDb);
-        setDraftOffsets(baselineOffsets);
-        setDraftStyles(baselineStyles);
-        addLog("warn", "Discarded draft changes.");
-      }
+      performDiscard
     );
   };
 
   const mutateCode = async (
     filePath: string,
     veId: string,
-    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+    mutations: { text?: string; oldText?: string; className?: string; style?: Record<string, unknown> }
   ): Promise<boolean> => {
+    let resolvedOldText = mutations.oldText;
+    if (resolvedOldText === undefined && mutations.text !== undefined && typeof document !== "undefined") {
+      const preEl = document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null;
+      if (preEl && preEl.children.length === 0) {
+        resolvedOldText = preEl.innerText;
+      }
+    }
+    const payloadMutations = { ...mutations, ...(resolvedOldText !== undefined ? { oldText: resolvedOldText } : {}) };
     const updated = {
       ...localOverrides,
       [veId]: {
         veId,
         filePath,
         status: "draft",
-        ...mutations
+        ...payloadMutations
       }
     };
     setLocalOverridesState(updated);
@@ -710,7 +735,7 @@ export function VisualEngineProvider({
         body: JSON.stringify({
           filePath,
           veId,
-          ...mutations,
+          ...payloadMutations,
           secretKey
         }),
         headers: {
@@ -720,6 +745,31 @@ export function VisualEngineProvider({
       });
       const data = await res.json();
       if (data.success) {
+        if (typeof document !== "undefined") {
+          const domEl = document.querySelector(
+            `[data-ve-id="${CSS.escape(veId)}"]`
+          ) as HTMLElement | null;
+          if (domEl) {
+            if (mutations.text !== undefined && domEl.children.length === 0) {
+              domEl.innerText = mutations.text;
+            }
+            if (mutations.className !== undefined) {
+              domEl.className = mutations.className;
+            }
+            if (mutations.style && typeof mutations.style === "object") {
+              Object.assign(domEl.style, mutations.style as Record<string, string>);
+            }
+          }
+        }
+        if (mutations.text !== undefined) {
+          setGraphNodes((prev) =>
+            prev.map((n) =>
+              n.properties?.veId === veId || n.id === veId
+                ? { ...n, properties: { ...n.properties, textContent: mutations.text } }
+                : n
+            )
+          );
+        }
         addLog("success", `[AI Code Engine] Successfully saved draft edit for ${veId}.`);
         return true;
       } else {
@@ -767,11 +817,43 @@ export function VisualEngineProvider({
     }
   };
 
-  const publishChanges = () => {
-    triggerConfirm(
-      "Publish Changes",
-      "Are you sure you want to publish all draft edits? This will commit the changes to your Git repository and reload the public production layout.",
-      async () => {
+  const publishChanges = async () => {
+    let gitConfigured = true;
+    try {
+      const cfgRes = await fetch(
+        `/api/visualengine/config?secretKey=${encodeURIComponent(secretKey || "")}`,
+        {
+          headers: sessionToken ? { "x-ve-token": sessionToken } : undefined
+        }
+      );
+      if (cfgRes.ok) {
+        const cfg = await cfgRes.json();
+        if (cfg.gitConfigured === false) {
+          gitConfigured = false;
+        }
+      }
+    } catch {
+      // Proceed with default prompt if config check fails
+    }
+
+    const message = gitConfigured
+      ? "Are you sure you want to publish all draft edits? This will commit the changes to your GitHub repository as a Pull Request."
+      : "GitHub settings (GITHUB_REPO_URL and GITHUB_TOKEN) are not set in your .env yet. Please set them first to push changes to GitHub, or click Confirm to promote drafts locally only.";
+
+    setConfirmModal({
+      isOpen: true,
+      title: "Publish Changes",
+      message,
+      status: "confirm",
+      onConfirm: async () => {
+        setConfirmModal((prev) => ({
+          ...prev,
+          status: "loading",
+          title: "Publishing Changes",
+          message: gitConfigured
+            ? "Creating branch and committing visual edits to GitHub..."
+            : "Promoting visual draft changes locally..."
+        }));
         try {
           const res = await fetch("/api/visualengine/publish", {
             method: "POST",
@@ -779,25 +861,48 @@ export function VisualEngineProvider({
               "Content-Type": "application/json",
               ...(sessionToken ? { "x-ve-token": sessionToken } : {})
             },
-            body: JSON.stringify({ secretKey })
+            body: JSON.stringify({
+              secretKey,
+              offsets: draftOffsets,
+              styles: draftStyles,
+              overrides: localOverrides
+            })
           });
           const data = await res.json();
           if (data.success) {
+            setBaselineDb(draftDb);
+            setBaselineOffsets(draftOffsets);
+            setBaselineStyles(draftStyles);
+            setLocalOverridesState({});
             addLog("success", `[Publisher] ${data.message || "Publish complete."}`);
-            alert(
-              data.pullRequestUrl
-                ? `Published. Pull request: ${data.pullRequestUrl}`
-                : data.message || "Success! Your visual changes have been published."
-            );
+            setConfirmModal((prev) => ({
+              ...prev,
+              status: "success",
+              title: "Published Successfully",
+              message: data.message || "Your visual changes have been published.",
+              branch: data.branch,
+              pullRequestUrl: data.pullRequestUrl || null
+            }));
           } else {
             addLog("error", `[Publisher] Publishing failed: ${data.error}`);
-            alert(`Publishing failed: ${data.error}`);
+            setConfirmModal((prev) => ({
+              ...prev,
+              status: "error",
+              title: "Publishing Failed",
+              message: data.error || "Failed to publish changes."
+            }));
           }
         } catch (err: any) {
           addLog("error", `[Publisher] Publishing error: ${err.message}`);
+          setConfirmModal((prev) => ({
+            ...prev,
+            status: "error",
+            title: "Publishing Error",
+            message: err?.message || "Network error while publishing."
+          }));
         }
       }
-    );
+    });
   };
 
   return (
@@ -871,10 +976,13 @@ export function VisualEngineProvider({
         isOpen={confirmModal.isOpen}
         title={confirmModal.title}
         message={confirmModal.message}
+        status={confirmModal.status}
+        branch={confirmModal.branch}
+        pullRequestUrl={confirmModal.pullRequestUrl}
         onConfirm={confirmModal.onConfirm}
         onCancel={() => {
           confirmModal.onCancel?.();
-          setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+          setConfirmModal((prev) => ({ ...prev, isOpen: false, status: "confirm" }));
         }}
       />
     </VisualEngineContext.Provider>

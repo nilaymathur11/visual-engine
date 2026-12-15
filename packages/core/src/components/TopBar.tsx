@@ -431,19 +431,22 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
         {mode === "edit" && (
           <button
             onClick={publishChanges}
+            disabled={!hasChanges}
+            title={hasChanges ? "Publish draft changes" : "No draft changes to publish"}
             style={{
-              backgroundColor: "#6366f1",
-              color: "#ffffff",
+              backgroundColor: hasChanges ? "#6366f1" : "#27272a",
+              color: hasChanges ? "#ffffff" : "#71717a",
               border: "none",
               borderRadius: "6px",
               padding: "5px 14px",
               fontSize: "11px",
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: hasChanges ? "pointer" : "not-allowed",
+              opacity: hasChanges ? 1 : 0.55,
               display: "flex",
               alignItems: "center",
               gap: "4px",
-              boxShadow: "0 0 10px rgba(99, 102, 241, 0.4)",
+              boxShadow: hasChanges ? "0 0 10px rgba(99, 102, 241, 0.4)" : "none",
               marginLeft: isMobile ? "0" : "10px"
             }}
           >

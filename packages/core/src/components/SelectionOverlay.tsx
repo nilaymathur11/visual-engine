@@ -20,7 +20,23 @@ export function SelectionOverlay({
   canvasRef,
   handleDragStart
 }: SelectionOverlayProps) {
-  const { intersectedNodes, marqueeRect } = useVisualEngine();
+  const {
+    intersectedNodes,
+    marqueeRect,
+    setIntersectedNodes,
+    setSelectedNodeId,
+    setShowAiPopup,
+    setMarqueeRect
+  } = useVisualEngine();
+
+  const clearSelection = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setIntersectedNodes([]);
+    setSelectedNodeId(null);
+    setShowAiPopup(false);
+    setMarqueeRect(null);
+  };
 
   return (
     <>
@@ -33,7 +49,8 @@ export function SelectionOverlay({
             top: hoveredRect.top,
             width: hoveredRect.width,
             height: hoveredRect.height,
-            border: "1px dashed hsl(var(--primary))",
+            border: "1.5px dashed #a855f7",
+            boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.55)",
             pointerEvents: "none",
             zIndex: 9998
           }}
@@ -51,35 +68,83 @@ export function SelectionOverlay({
             top: rect.top,
             width: rect.width,
             height: rect.height,
-            border: "2px solid hsl(var(--accent-cyan))",
+            border: "2px solid #22d3ee",
+            boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 12px rgba(34, 211, 238, 0.35)",
             pointerEvents: "none",
             zIndex: 9999
           }}
         >
-          {/* Drag Handle button */}
+          {/* Corner selection dots for high visibility on light & dark backgrounds */}
+          {[
+            { top: "-4px", left: "-4px" },
+            { top: "-4px", right: "-4px" },
+            { bottom: "-4px", left: "-4px" },
+            { bottom: "-4px", right: "-4px" }
+          ].map((pos, i) => (
+            <span
+              key={i}
+              style={{
+                position: "absolute",
+                width: "8px",
+                height: "8px",
+                borderRadius: "2px",
+                backgroundColor: "#22d3ee",
+                border: "1.5px solid #09090b",
+                ...pos
+              }}
+            />
+          ))}
+          {/* Drag Handle & Cancel Selection */}
           <div
-            className="drag-handle"
             style={{
               position: "absolute",
               top: "-22px",
               right: 0,
-              backgroundColor: "hsl(var(--accent-cyan))",
-              color: "#000000",
-              padding: "2px 6px",
-              borderRadius: "4px 4px 0 0",
-              fontSize: "10px",
-              fontWeight: "bold",
-              cursor: "grab",
-              pointerEvents: "auto",
-              // Let a finger drag the handle without scrolling the canvas.
-              touchAction: "none",
               display: "flex",
               alignItems: "center",
-              gap: "4px"
+              gap: "2px",
+              pointerEvents: "auto"
             }}
-            onPointerDown={(e) => handleDragStart(rect.id, e)}
           >
-            ⠿ {rect.name}
+            <div
+              className="drag-handle"
+              style={{
+                backgroundColor: "#22d3ee",
+                color: "#000000",
+                padding: "2px 6px",
+                borderRadius: "4px 0 0 0",
+                fontSize: "10px",
+                fontWeight: "bold",
+                cursor: "grab",
+                touchAction: "none",
+                display: "flex",
+                alignItems: "center",
+                gap: "4px"
+              }}
+              onPointerDown={(e) => handleDragStart(rect.id, e)}
+            >
+              ⠿ {rect.name}
+            </div>
+            <button
+              type="button"
+              title="Clear selection"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={clearSelection}
+              style={{
+                backgroundColor: "#09090b",
+                color: "#22d3ee",
+                border: "1px solid #22d3ee",
+                borderBottom: "none",
+                borderRadius: "0 4px 0 0",
+                padding: "1px 6px",
+                fontSize: "11px",
+                fontWeight: 700,
+                lineHeight: "16px",
+                cursor: "pointer"
+              }}
+            >
+              ×
+            </button>
           </div>
         </div>
       ))}
@@ -103,10 +168,17 @@ export function SelectionOverlay({
             <div
               className="selection-marquee"
               style={{
+                position: "absolute",
                 left: `${left}px`,
                 top: `${top}px`,
                 width: `${width}px`,
-                height: `${height}px`
+                height: `${height}px`,
+                border: "2px dashed #22d3ee",
+                backgroundColor: "rgba(34, 211, 238, 0.14)",
+                boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 14px rgba(34, 211, 238, 0.45)",
+                pointerEvents: "none",
+                zIndex: 10000,
+                borderRadius: "2px"
               }}
             />
           );
@@ -116,10 +188,17 @@ export function SelectionOverlay({
         <div
           className="selection-marquee"
           style={{
+            position: "absolute",
             left: `${marqueeRect.left}px`,
             top: `${marqueeRect.top}px`,
             width: `${marqueeRect.width}px`,
-            height: `${marqueeRect.height}px`
+            height: `${marqueeRect.height}px`,
+            border: "2px dashed #22d3ee",
+            backgroundColor: "rgba(34, 211, 238, 0.14)",
+            boxShadow: "0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 14px rgba(34, 211, 238, 0.45)",
+            pointerEvents: "none",
+            zIndex: 10000,
+            borderRadius: "2px"
           }}
         />
       )}

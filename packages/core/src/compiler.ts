@@ -44,17 +44,19 @@ export class RuntimeKagCompiler {
 
     // Find all annotated elements
     let elements = container.querySelectorAll("[data-ve-id]");
+    const hasBuildTimeAst = container.querySelector("[data-ve-file]") !== null;
 
     // Fallback: if build-time Babel/SWC instrumentation didn't run (e.g. Next.js Turbopack),
-    // auto-discover visible semantic DOM elements so AKG & visual selection still work.
-    if (elements.length === 0) {
+    // auto-discover visible semantic DOM elements (including newly mounted ones).
+    if (!hasBuildTimeAst) {
       const pageFile = pathPattern === "/" ? "app/page.tsx" : `app${pathPattern}/page.tsx`;
       const candidates = container.querySelectorAll(
-        "header, nav, main, section, article, footer, aside, form, h1, h2, h3, h4, h5, h6, p, span, a, button, label, input, textarea, select, img, div"
+        "header, nav, main, section, article, footer, aside, form, h1, h2, h3, h4, h5, h6, p, span, strong, em, b, i, small, code, li, a, button, label, input, textarea, select, img, div"
       );
-      let idx = 0;
+      let idx = elements.length;
       candidates.forEach((node) => {
         const el = node as HTMLElement;
+        if (el.hasAttribute("data-ve-id")) return;
         if (
           el.closest(".ve-overlay") ||
           el.closest(".floating-ai-popup-wrapper") ||
@@ -64,7 +66,6 @@ export class RuntimeKagCompiler {
           return;
         }
         const tag = el.tagName.toLowerCase();
-        // Skip empty wrapper divs with no direct text and no meaningful size
         if (tag === "div" && el.children.length === 0 && !el.textContent?.trim()) {
           return;
         }
@@ -72,9 +73,9 @@ export class RuntimeKagCompiler {
         el.setAttribute("data-ve-id", `${pageFile}:PageView:${tag}:${idx}:1`);
       });
       elements = container.querySelectorAll("[data-ve-id]");
-      if (elements.length === 0) {
-        return { nodes, edges };
-      }
+    }
+    if (elements.length === 0) {
+      return { nodes, edges };
     }
 
     // 2. Identify Page Node (using the file path of the first component element)
@@ -130,7 +131,13 @@ export class RuntimeKagCompiler {
       const isLockedAttr = el.getAttribute("data-ve-locked") === "true";
       const jsxNodeId = `node:jsx:${componentName}:${tagName}:${lineStart}:${colStart}`;
       const className = el.getAttribute("class") || "";
-      const textContent = el.textContent ? el.textContent.trim() : "";
+      const directText = Array.from(el.childNodes)
+        .filter((c) => c.nodeType === Node.TEXT_NODE)
+        .map((c) => c.textContent?.trim() || "")
+        .filter(Boolean)
+        .join(" ");
+      const textContent =
+        el.children.length === 0 ? (el.textContent ? el.textContent.trim() : "") : directText;
       const dbTable = el.getAttribute("data-ve-db-table");
       const dbColumn = el.getAttribute("data-ve-db-column");
 

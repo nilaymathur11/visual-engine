@@ -39,6 +39,7 @@ export default defineConfig([
     entry: { index: "src/index.ts" },
     platform: "browser",
     clean: true,
+    banner: { js: '"use client";' },
   },
   // Node side: the Vite, Next.js and Babel plugins. They read files and serve the API.
   {
