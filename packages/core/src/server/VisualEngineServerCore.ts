@@ -311,13 +311,16 @@ export class VisualEngineServerCore {
   public static async validateLicenseOnline(apiKey: string, host: string): Promise<boolean> {
     if (!apiKey) return false;
 
-    // Local development fallback: accept the workspace secret from the environment
-    // for localhost requests only. This keeps Postgres licensing for real deployments.
+    // Accept the environment secret on localhost, or on any self-hosted deployment
+    // when no external licensing database (VISUALENGINE_DATABASE_URL) is configured.
     const isLocalHost =
       host.startsWith("localhost") || host.startsWith("127.0.0.1") || host.startsWith("[::1]");
     const localKey = process.env.VISUALENGINE_SECRET_KEY || getSecret("VISUALENGINE_SECRET_KEY");
-    if (isLocalHost && localKey && apiKey === localKey) {
-      console.log(`[VisualEngine Security] Local development key accepted for host "${host}".`);
+    const hasLicenseDb = Boolean(
+      process.env.VISUALENGINE_DATABASE_URL || getSecret("VISUALENGINE_DATABASE_URL")
+    );
+    if (localKey && apiKey === localKey && (isLocalHost || !hasLicenseDb)) {
+      console.log(`[VisualEngine Security] Environment secret key accepted for host "${host}".`);
       return true;
     }
 

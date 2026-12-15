@@ -111,4 +111,16 @@ describe("VisualEngineServerCore license check", () => {
       VisualEngineServerCore.validateLicenseOnline("wrong-key", "localhost:5173")
     ).resolves.toBe(false);
   });
+
+  it("accepts the environment secret on a deployed domain when no license DB is set", async () => {
+    await expect(
+      VisualEngineServerCore.validateLicenseOnline("VE_TEST_KEY_2026", "dripcheck-beta.vercel.app")
+    ).resolves.toBe(true);
+  });
+
+  it("rejects a wrong key on a deployed domain", async () => {
+    await expect(
+      VisualEngineServerCore.validateLicenseOnline("wrong-key", "dripcheck-beta.vercel.app")
+    ).resolves.toBe(false);
+  });
 });
