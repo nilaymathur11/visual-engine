@@ -14,29 +14,30 @@
 
 > 🌐 **Website & Interactive Docs:** [https://visualengine-studio.vercel.app](https://visualengine-studio.vercel.app)
 
-**Click a word on your live React page. Type a new one. Save it.**
-VisualEngine writes that change into your real code file or your database row — in the exact place the content lives.
+**AI-first agentic coding directly on your live website — instead of describing UI changes to a text-only IDE.**
 
-No page builder. No CMS migration. No second copy of your site.
-Your app keeps its own code, its own git history and its own deploy.
+Click any element on your live React or Next.js page, prompt the AI agent (or edit inline), and hit Publish. VisualEngine writes that change into your real `.tsx` file via a GitHub Pull Request or into your database row — in the exact place the content lives.
+
+No repo-wide grep. No CMS migration. No second copy of your site.
+Your IDE stays for architecture and backend logic; your live site becomes the AI UI studio.
 
 ```
-Today:      find file → find line → change word → save → build → deploy → wait
-VisualEngine: click word → type → save → publish (branch + PR)
+AI IDE today:  describe UI in text → agent greps files → guesses JSX → build → deploy → wait
+VisualEngine:  click live element  → AKG-scoped AI     → edit JSX  → publish GitHub PR
 ```
 
 ## Why teams install this
 
 | Your problem | What VisualEngine does |
 |---|---|
-| "Marketing needs one word changed. It waits two days." | Click the word on the live page and type. The change goes to the code file as a normal edit, or to the database row if the text lives there. |
-| "A page builder means we rebuild our site inside it." | You install a package and add one wrapper. Your JSX stays plain JSX. No new database for your content, no site import. |
+| "In my AI IDE, I waste tokens describing which UI element to change." | Click the exact element on the live page. The **Application Knowledge Graph (AKG)** gives the AI only the selected DOM → AST node and its bindings — zero repo-wide grep. |
+| "Marketing needs one word changed. It waits two days." | Click the word on the live page and edit inline or with AI. The change goes to the `.tsx` file as a GitHub PR, or to the database row if the text lives there. |
+| "A page builder means we rebuild our site inside it." | You install one package and add one wrapper. Your JSX stays plain JSX. No new database for your content, no site import. |
 | "A CMS stores a copy, and then the copy drifts." | There is no copy. The code stays the source of truth. A code change becomes a git branch and a pull request you can review. |
-| "AI agents burn money searching the repo, and sometimes edit the wrong file." | The app is compiled into a graph, so the editor sends an AI only the selected elements and their context. Less input, fewer wrong files. |
-| "We cannot let a tool write code on the server." | Text is written as a plain string, never as code. Paths, table names, values and origins are checked. Writes are capped and rate limited. Publish never touches your main branch. |
+| "We cannot let a tool execute arbitrary code on the server." | Text is written as a plain string, never as code. Paths, table names, values and origins are checked. Writes are capped and rate limited. Publish never touches your main branch. |
 | "Shipping an editor must not slow the site." | In production nothing is shown and no editor code runs, unless edit mode is on. Without it, the page renders exactly as before. |
 
-**Who it is for:** React and Next.js teams that want to edit text and layout on the real page, without adding a CMS.
+**Who it is for:** React and Next.js teams that want AI-first visual coding directly on their live site — without IDE guesswork or CMS lock-in.
 
 **Who it is not for:** sites that are not React, teams that want a full drag-and-drop site builder, or teams that want non-developers to own the whole app.
 

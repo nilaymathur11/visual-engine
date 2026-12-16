@@ -12,23 +12,24 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/nilaymathur11/visual-engine/blob/main/LICENSE)
 [![Website](https://img.shields.io/badge/Website-Live%20Docs-863bff)](https://visualengine-studio.vercel.app)
 
-**Click a word on your live React page. Type a new one. Save it.**
-The change goes to your real code file or your database row.
+**AI-first agentic coding directly on your live website — instead of describing UI changes to a text-only IDE.**
+
+Click any element on your live React or Next.js page, prompt the AI agent (or edit inline), and publish the change directly to your `.tsx` source file as a GitHub Pull Request — or to your database row.
 
 ```bash
 pnpm add @visualengine/studio
 ```
 
-No page builder. No CMS. No copy of your site. Your JSX stays plain JSX, and git stays the source of truth.
+Traditional AI IDEs make you describe visual changes in prose while the agent greps dozens of files and guesses which JSX element you meant. VisualEngine compiles your app into an **Application Knowledge Graph (AKG)** so the AI receives the exact selected DOM → AST node and ships clean, reviewable PRs. Your JSX stays plain JSX, and git stays the source of truth.
 
 ## Why use it
 
-- **Edit the page, not a copy.** Click the heading you see and type. The text lands in the `.tsx` file, or in the database row when the text lives there.
+- **Point at your live site, don't grep your repo.** Click the exact element on screen and prompt the AI or edit inline. The change lands in the `.tsx` file (via GitHub PR) or in the database row when the text lives there.
+- **Graph-scoped AI context.** Your app is compiled into an Application Knowledge Graph, so an agent receives only the selected elements and their bindings instead of burning tokens searching the whole repo.
 - **One dependency, three imports.** A build plugin, one start call and a wrapper. Your components do not change.
-- **Nothing runs in production.** With edit mode off, the page renders as before and no editor code shows.
+- **Zero overhead in production.** With edit mode off, the page renders as before and no editor code runs.
 - **Safe writes.** Text is written as a string literal, so `{process.exit(1)}` can never run. Paths, table names, values and origins are checked. Bodies are capped. Writes are rate limited per tenant.
 - **Publish makes a pull request.** You get a branch and a diff. Your main branch is never written to.
-- **AI editors get exact context.** Your app is compiled into a graph, so an agent receives only the selected elements instead of the whole repo.
 
 ## Install
 

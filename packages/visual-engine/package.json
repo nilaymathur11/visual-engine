@@ -1,7 +1,7 @@
 {
   "name": "@visualengine/studio",
-  "version": "1.0.5",
-  "description": "Click on a live React page, edit it, and save the change to your code or your database.",
+  "version": "1.0.6",
+  "description": "AI-first agentic coding directly on your live React & Next.js website — click any element, edit with AI or inline, and publish a GitHub PR.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -11,14 +11,18 @@
   },
   "homepage": "https://visualengine-studio.vercel.app",
   "keywords": [
+    "agentic-coding",
+    "ai-coding",
+    "ai-editor",
     "visual-editor",
+    "live-editing",
+    "knowledge-graph",
     "react",
     "nextjs",
     "vite",
     "jsx",
     "ast",
-    "inline-editing",
-    "cms"
+    "inline-editing"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

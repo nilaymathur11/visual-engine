@@ -34,10 +34,10 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
               </h2>
             </div>
             <p style={{ fontSize: "14px", color: "#94a3b8", marginBottom: "20px" }}>
-              VisualEngine is a developer-centric bi-directional editing canvas and semantic indexing engine.
-              By linking your browser DOM directly back to your local TypeScript files and SQL databases, 
-              VisualEngine enables developers to edit webpages visually, compile live database updates, 
-              and write code modifications directly back to disk.
+              VisualEngine brings AI-first agentic coding directly onto your live website instead of
+              forcing visual edits through a text-only IDE. By mapping your browser DOM to your
+              TypeScript AST and SQL databases via an Application Knowledge Graph, VisualEngine lets
+              you point at any live element, edit with AI or inline, and ship clean GitHub Pull Requests.
             </p>
 
             <div
