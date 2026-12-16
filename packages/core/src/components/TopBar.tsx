@@ -393,8 +393,16 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
         </button>
 
         {mode === "edit" && (
-          <button
-            onClick={() => window.open("/api/visualengine/docs", "_blank")}
+          <a
+            href="https://visualengine-studio.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              if (onOpenDocs) {
+                e.preventDefault();
+                onOpenDocs();
+              }
+            }}
             style={{
               backgroundColor: "transparent",
               color: "hsl(var(--text-main))",
@@ -407,6 +415,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
               display: "flex",
               alignItems: "center",
               gap: "4px",
+              textDecoration: "none",
               transition: "background 0.2s"
             }}
             onMouseOver={(e) => (e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)")}
@@ -414,7 +423,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
           >
             <BookOpen size={13} />
             {!isMobile && <span>Docs</span>}
-          </button>
+          </a>
         )}
 
         {!isMobile && (
