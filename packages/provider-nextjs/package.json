@@ -22,7 +22,7 @@
   "dependencies": {
     "@visualengine/graph-core": "workspace:*",
     "@visualengine/provider-react": "workspace:*",
-    "glob": "^10.4.1"
+    "glob": "^15.0.9"
   },
   "devDependencies": {
     "@visualengine/eslint-config": "workspace:*",
