@@ -96,6 +96,6 @@
     "@visualengine/provider-react": "workspace:*",
     "@visualengine/sdk-runtime": "workspace:*",
     "tsup": "^8.5.0",
-    "typescript": "^5.4.5"
+    "typescript": "^7.1.2"
   }
 }
