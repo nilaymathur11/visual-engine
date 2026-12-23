@@ -1,6 +1,6 @@
 {
   "name": "@visualengine/studio",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "AI-first agentic coding directly on your live React & Next.js website — click any element, edit with AI or inline, and publish a GitHub PR.",
   "license": "MIT",
   "type": "module",

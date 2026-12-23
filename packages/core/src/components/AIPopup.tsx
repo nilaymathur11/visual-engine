@@ -79,31 +79,20 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
   } = useVisualEngine();
 
   const popupRef = React.useRef<HTMLDivElement>(null);
-  const [clampedX, setClampedX] = React.useState(aiPopupPosition ? aiPopupPosition.x : 0);
   const [confirmAction, setConfirmAction] = React.useState<"save" | "discard" | null>(null);
   const [localTextDraft, setLocalTextDraft] = React.useState<string | null>(null);
   const [selectedEditNodeId, setSelectedEditNodeId] = React.useState<string | null>(null);
+  const [isBgEdit, setIsBgEdit] = React.useState(false);
+  const [bgDraftColor, setBgDraftColor] = React.useState("#ffffff");
+  const [bgHexInput, setBgHexInput] = React.useState("#ffffff");
+  const bgPreviewOrigRef = React.useRef<{ veId: string; inlineBg: string } | null>(null);
+  const bgAppliedRef = React.useRef(false);
 
   React.useEffect(() => {
     setLocalTextDraft(null);
     setSelectedEditNodeId(null);
+    setIsBgEdit(false);
   }, [intersectedNodes]);
-
-  React.useEffect(() => {
-    if (aiPopupPosition) {
-      if (popupRef.current && popupRef.current.parentElement) {
-        const parent = popupRef.current.parentElement;
-        const parentWidth = parent.clientWidth;
-        // Keep the popup inside the canvas, whatever its real width is.
-        const popupWidth = popupRef.current.offsetWidth || 330;
-        const maxLeft = parentWidth - popupWidth - 10;
-        const newX = Math.max(10, Math.min(aiPopupPosition.x, maxLeft));
-        setClampedX(newX);
-      } else {
-        setClampedX(aiPopupPosition.x);
-      }
-    }
-  }, [aiPopupPosition, showAiPopup]);
 
   const [urlInput, setUrlInput] = React.useState("");
   const [urlError, setUrlError] = React.useState<string | null>(null);
@@ -149,6 +138,89 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     setUrlInput(el?.getAttribute(activeUrlAttr) || "");
     setUrlError(null);
   }, [activeUrlVeId, activeUrlAttr, showAiPopup, isLexicalEdit]);
+
+  const isTransparentBg = (rawBg: string) =>
+    !rawBg || rawBg === "transparent" || /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(rawBg);
+
+  const bgCandidates = selectedNodes.flatMap((node) => {
+    const veId = node.properties?.veId || node.id || "";
+    const el =
+      typeof document !== "undefined" && veId
+        ? (document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null)
+        : null;
+    const list: { node: any; veId: string; rawBg: string; hasBg: boolean }[] = [];
+    const checkEl = (candidateNode: any, candidateVeId: string, candidateEl: HTMLElement | null) => {
+      const rawBg =
+        candidateEl && typeof window !== "undefined"
+          ? window.getComputedStyle(candidateEl).backgroundColor || ""
+          : "";
+      const hasDraftBg = Boolean(candidateVeId && draftStyles[candidateVeId]?.backgroundColor);
+      const hasComputedBg = Boolean(rawBg && !isTransparentBg(rawBg));
+      list.push({
+        node: candidateNode,
+        veId: candidateVeId,
+        rawBg,
+        hasBg: hasDraftBg || hasComputedBg
+      });
+    };
+    checkEl(node, veId, el);
+    // If the user clicked a label/icon inside a styled <button>, also expose the parent button's background.
+    const parentBtn = el ? (el.closest("button[data-ve-id]") as HTMLElement | null) : null;
+    const parentBtnId = parentBtn?.getAttribute("data-ve-id") || "";
+    if (parentBtn && parentBtnId && parentBtnId !== veId) {
+      const parentNode = graphNodes.find((n) => n.id === parentBtnId || n.properties?.veId === parentBtnId);
+      if (parentNode) {
+        checkEl(parentNode, parentBtnId, parentBtn);
+      }
+    }
+    return list;
+  });
+  const activeBgCandidate = bgCandidates.find((c) => c.hasBg) || null;
+  const activeBgNode = activeBgCandidate?.node || null;
+  const activeBgVeId = activeBgCandidate?.veId || "";
+  const activeBgCurrentHex = activeBgVeId
+    ? draftStyles[activeBgVeId]?.backgroundColor ||
+      (activeBgCandidate?.rawBg && !isTransparentBg(activeBgCandidate.rawBg)
+        ? rgbToHex(activeBgCandidate.rawBg)
+        : "#ffffff")
+    : "#ffffff";
+  const hasBgColor = Boolean(activeBgNode);
+
+  // Live preview background color on the target DOM element while isBgEdit is open,
+  // restoring the original inline style if the user closes/cancels without clicking Apply.
+  React.useEffect(() => {
+    if (!showAiPopup || !isBgEdit || !activeBgVeId || typeof document === "undefined") return;
+    const domEl = document.querySelector(
+      `[data-ve-id="${CSS.escape(activeBgVeId)}"]`
+    ) as HTMLElement | null;
+    if (!domEl) return;
+
+    if (!bgPreviewOrigRef.current || bgPreviewOrigRef.current.veId !== activeBgVeId) {
+      bgPreviewOrigRef.current = {
+        veId: activeBgVeId,
+        inlineBg: domEl.style.backgroundColor || ""
+      };
+      bgAppliedRef.current = false;
+    }
+
+    if (/^#[0-9a-fA-F]{6}$/.test(bgDraftColor)) {
+      domEl.style.backgroundColor = bgDraftColor;
+    }
+  }, [showAiPopup, isBgEdit, activeBgVeId, bgDraftColor]);
+
+  React.useEffect(() => {
+    if (showAiPopup && isBgEdit) return;
+    if (bgPreviewOrigRef.current && !bgAppliedRef.current && typeof document !== "undefined") {
+      const domEl = document.querySelector(
+        `[data-ve-id="${CSS.escape(bgPreviewOrigRef.current.veId)}"]`
+      ) as HTMLElement | null;
+      if (domEl) {
+        domEl.style.backgroundColor = bgPreviewOrigRef.current.inlineBg;
+      }
+    }
+    bgPreviewOrigRef.current = null;
+    bgAppliedRef.current = false;
+  }, [showAiPopup, isBgEdit]);
 
   if (!showAiPopup || !aiPopupPosition || intersectedNodes.length === 0) return null;
 
@@ -216,13 +288,19 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     }
   };
 
-  // Text color and background color for the active text element.
-  const setElementColor = (field: "color" | "backgroundColor", value: string) => {
+  // Text color or background color for the active element.
+  const setElementColor = (
+    field: "color" | "backgroundColor",
+    value: string,
+    targetNodeOverride?: any
+  ) => {
     if (!/^#[0-9a-fA-F]{6}$/.test(value)) return;
     const activeNode =
+      targetNodeOverride ||
       textNodes.find(
         (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
-      ) || textNodes[0];
+      ) ||
+      textNodes[0];
     if (!activeNode) return;
     if (isBlockedByLock(activeNode)) {
       addLog("error", "[Lock] Color edit blocked: element is locked.");
@@ -256,6 +334,44 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     });
     if (filePath) {
       mutateCode(filePath, veId, { style: { [field]: value } });
+    }
+  };
+
+  const resetElementBackground = (targetNode: any) => {
+    if (!targetNode) return;
+    if (isBlockedByLock(targetNode)) {
+      addLog("error", "[Lock] Background reset blocked: element is locked.");
+      showLockHint();
+      return;
+    }
+    const veId = targetNode.properties?.veId || targetNode.id;
+    const filePath = targetNode.properties?.filePath || "";
+    const el =
+      typeof document !== "undefined"
+        ? (document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null)
+        : null;
+    const stored = draftStyles[veId]?.backgroundColor;
+    const oldCssValue = el ? el.style.backgroundColor || "" : "";
+    setDraftStyles((prev) => {
+      const nextEntry = { ...(prev[veId] || {}) };
+      delete nextEntry.backgroundColor;
+      return { ...prev, [veId]: nextEntry };
+    });
+    pushHistoryCommand({
+      id: Math.random().toString(36).substr(2, 9),
+      type: "STYLE_TOGGLE",
+      targetVeId: veId,
+      payload: {
+        field: "backgroundColor",
+        oldValue: stored,
+        newValue: undefined,
+        filePath,
+        oldCssValue,
+        newCssValue: ""
+      }
+    });
+    if (filePath) {
+      mutateCode(filePath, veId, { style: { backgroundColor: null } });
     }
   };
 
@@ -305,29 +421,27 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
   };
 
   const isPageWide = intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:");
-  const effectivePositionMode = popupPositionMode;
+
+  const popupSurfaceBg = "hsl(var(--bg-card, 240 6% 10%))";
+  const popupBorder = "1px solid hsl(var(--border, 240 5% 18%))";
+  const popupShadow = "none";
 
   return (
     <div
       ref={popupRef}
       className="floating-ai-popup-wrapper"
       style={{
-        position: "absolute",
-        left: `${clampedX}px`,
-        top: `${aiPopupPosition.y}px`,
-        transform:
-          effectivePositionMode === "above"
-            ? "translateY(-100%) translateY(-12px)"
-            : `translateY(${marqueeRect ? marqueeRect.height : 0}px) translateY(12px)`,
-        width: "min(330px, calc(100vw - 32px))",
-        maxWidth: "100%",
-        zIndex: 10000,
+        position: "relative",
+        width: "100%",
+        boxSizing: "border-box",
+        padding: "12px 12px 8px 12px",
+        borderBottom: "1px solid hsl(var(--border, 240 5% 18%))",
+        backgroundColor: "hsl(var(--bg-main, 240 10% 3.9%))",
         display: "flex",
         flexDirection: "column",
         gap: "8px",
-        pointerEvents: "none",
         fontFamily: "Inter, system-ui, sans-serif",
-        transition: "all 0.15s ease-in-out"
+        flexShrink: 0
       }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
@@ -352,19 +466,22 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
 
       {/* Main Inner Modal Container */}
       <div
+        className="floating-ai-popup"
         style={{
-          backgroundColor: "#09090b",
-          border: "1px solid #27272a",
-          borderRadius: "12px",
-          padding: "16px",
-          boxShadow: "0 20px 25px -5px rgba(0,0,0,0.5), 0 8px 10px -6px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.03)",
+          position: "relative",
+          width: "100%",
+          boxSizing: "border-box",
+          backgroundColor: popupSurfaceBg,
+          border: popupBorder,
+          borderRadius: "10px",
+          padding: "14px",
+          boxShadow: popupShadow,
           color: "#fafafa",
           display: "flex",
           flexDirection: "column",
-          maxHeight: "60vh",
+          maxHeight: "min(380px, 46vh)",
           overflowY: "auto",
-          gap: "12px",
-          backdropFilter: "blur(8px)",
+          gap: "10px",
           pointerEvents: "auto"
         }}
       >
@@ -393,6 +510,247 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           <span style={{ fontSize: "12px", color: "#a1a1aa", fontWeight: 500 }}>
             AI Agent reasoning...
           </span>
+        </div>
+      ) : isBgEdit && activeBgNode ? (
+        // Inline Background Color Editor view (replaces Ask AI screen)
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center"
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setIsBgEdit(false)}
+              className="ai-popup-btn"
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#a1a1aa",
+                cursor: "pointer",
+                fontSize: "12px",
+                padding: 0,
+                fontWeight: 500,
+                display: "flex",
+                alignItems: "center",
+                gap: "4px"
+              }}
+            >
+              <ArrowLeft size={12} />
+              <span>Back to Prompt</span>
+            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span
+                style={{
+                  fontSize: "10px",
+                  fontFamily: "monospace",
+                  color: "#22d3ee",
+                  backgroundColor: "rgba(34, 211, 238, 0.1)",
+                  border: "1px solid rgba(34, 211, 238, 0.25)",
+                  borderRadius: "4px",
+                  padding: "2px 6px"
+                }}
+              >
+                &lt;{activeBgNode.properties?.tagName || "element"}&gt;
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsBgEdit(false);
+                  setShowAiPopup(false);
+                  setIntersectedNodes([]);
+                  setMarqueeRect(null);
+                }}
+                className="ai-popup-btn"
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#71717a",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  padding: 0
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div style={{ fontSize: "12px", fontWeight: 600, color: "#fafafa" }}>
+            Background Color
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <input
+              type="color"
+              data-testid="bg-modal-color-picker"
+              aria-label="Background color picker"
+              value={bgDraftColor}
+              onChange={(e) => {
+                setBgDraftColor(e.target.value);
+                setBgHexInput(e.target.value);
+              }}
+              style={{
+                width: "42px",
+                height: "34px",
+                padding: 0,
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                background: "#18181b",
+                cursor: "pointer",
+                flexShrink: 0
+              }}
+            />
+            <input
+              type="text"
+              data-testid="bg-modal-hex-input"
+              aria-label="Background hex color"
+              value={bgHexInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setBgHexInput(val);
+                if (/^#[0-9a-fA-F]{6}$/.test(val.trim())) {
+                  setBgDraftColor(val.trim());
+                }
+              }}
+              placeholder="#000000"
+              style={{
+                flex: 1,
+                backgroundColor: "#111114",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                padding: "7px 10px",
+                color: "#fafafa",
+                fontSize: "13px",
+                fontFamily: "monospace",
+                outline: "none"
+              }}
+            />
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            {[
+              "#09090b",
+              "#18181b",
+              "#ffffff",
+              "#6366f1",
+              "#863bff",
+              "#22d3ee",
+              "#10b981",
+              "#ef4444"
+            ].map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                onClick={() => {
+                  setBgDraftColor(swatch);
+                  setBgHexInput(swatch);
+                }}
+                title={swatch}
+                style={{
+                  width: "24px",
+                  height: "24px",
+                  borderRadius: "6px",
+                  backgroundColor: swatch,
+                  border:
+                    bgDraftColor.toLowerCase() === swatch
+                      ? "2px solid #22d3ee"
+                      : "1px solid #3f3f46",
+                  cursor: "pointer"
+                }}
+              />
+            ))}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "2px" }}>
+            {draftStyles[activeBgVeId]?.backgroundColor ? (
+              <button
+                type="button"
+                onClick={() => {
+                  bgAppliedRef.current = true;
+                  if (bgPreviewOrigRef.current && typeof document !== "undefined") {
+                    const domEl = document.querySelector(
+                      `[data-ve-id="${CSS.escape(bgPreviewOrigRef.current.veId)}"]`
+                    ) as HTMLElement | null;
+                    if (domEl) {
+                      domEl.style.backgroundColor = bgPreviewOrigRef.current.inlineBg;
+                    }
+                  }
+                  resetElementBackground(activeBgNode);
+                  setIsBgEdit(false);
+                }}
+                style={{
+                  backgroundColor: "transparent",
+                  color: "#f87171",
+                  border: "1px solid rgba(248, 113, 113, 0.3)",
+                  borderRadius: "6px",
+                  padding: "6px 10px",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  cursor: "pointer"
+                }}
+              >
+                Reset
+              </button>
+            ) : (
+              <span />
+            )}
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                onClick={() => setIsBgEdit(false)}
+                className="ai-popup-btn-secondary"
+                style={{
+                  backgroundColor: "#18181b",
+                  color: "#e4e4e7",
+                  border: "1px solid #27272a",
+                  borderRadius: "6px",
+                  padding: "6px 12px",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="bg-modal-apply-btn"
+                onClick={() => {
+                  const targetHex = /^#[0-9a-fA-F]{6}$/.test(bgHexInput.trim())
+                    ? bgHexInput.trim()
+                    : bgDraftColor;
+                  bgAppliedRef.current = true;
+                  if (bgPreviewOrigRef.current && typeof document !== "undefined") {
+                    const domEl = document.querySelector(
+                      `[data-ve-id="${CSS.escape(bgPreviewOrigRef.current.veId)}"]`
+                    ) as HTMLElement | null;
+                    if (domEl) {
+                      domEl.style.backgroundColor = bgPreviewOrigRef.current.inlineBg;
+                    }
+                  }
+                  setElementColor("backgroundColor", targetHex, activeBgNode);
+                  setIsBgEdit(false);
+                }}
+                className="ai-popup-btn"
+                style={{
+                  backgroundColor: "#6366f1",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "6px 14px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
         </div>
       ) : isLexicalEdit ? (
         // Manual Lexical Editor view
@@ -540,13 +898,6 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             const computed = colorEl ? window.getComputedStyle(colorEl) : null;
             const draftEntry = draftStyles[colorVeId] || {};
             const textColor = draftEntry.color || rgbToHex(computed?.color || "");
-            const rawBg = computed?.backgroundColor || "";
-            const bgIsClear =
-              !rawBg ||
-              rawBg === "transparent" ||
-              /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(rawBg);
-            const bgColor =
-              draftEntry.backgroundColor || (bgIsClear ? "#ffffff" : rgbToHex(rawBg));
             return (
               <div
                 data-testid="popup-color-row"
@@ -562,12 +913,12 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: "5px",
+                    gap: "6px",
                     fontSize: "11px",
                     color: "#a1a1aa"
                   }}
                 >
-                  Text
+                  Text Color
                   <input
                     type="color"
                     data-testid="popup-color-text"
@@ -584,33 +935,9 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                       cursor: "pointer"
                     }}
                   />
-                </label>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "5px",
-                    fontSize: "11px",
-                    color: "#a1a1aa"
-                  }}
-                >
-                  Fill
-                  <input
-                    type="color"
-                    data-testid="popup-color-bg"
-                    aria-label="Background color"
-                    value={bgColor}
-                    onChange={(e) => setElementColor("backgroundColor", e.target.value)}
-                    style={{
-                      width: "28px",
-                      height: "22px",
-                      padding: 0,
-                      border: "1px solid #27272a",
-                      borderRadius: "4px",
-                      background: "#18181b",
-                      cursor: "pointer"
-                    }}
-                  />
+                  <span style={{ fontSize: "11px", fontFamily: "monospace", color: "#71717a" }}>
+                    {textColor}
+                  </span>
                 </label>
               </div>
             );
@@ -1032,6 +1359,49 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                 <span>Edit</span>
               </button>
             )}
+            {hasBgColor && aiMode === "edit" && (
+              <button
+                type="button"
+                data-testid="open-bg-modal-btn"
+                onClick={() => {
+                  if (activeBgNode && isBlockedByLock(activeBgNode)) {
+                    addLog("error", "[Lock] Background edit blocked: element is locked.");
+                    showLockHint();
+                    return;
+                  }
+                  setBgDraftColor(activeBgCurrentHex);
+                  setBgHexInput(activeBgCurrentHex);
+                  setIsBgEdit(true);
+                }}
+                className="ai-popup-btn-secondary"
+                title="Edit Background Color"
+                style={{
+                  backgroundColor: "transparent",
+                  color: "#fafafa",
+                  border: "1px solid #27272a",
+                  padding: "8px 10px",
+                  borderRadius: "6px",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}
+              >
+                <span
+                  style={{
+                    width: "12px",
+                    height: "12px",
+                    borderRadius: "3px",
+                    backgroundColor: activeBgCurrentHex,
+                    border: "1px solid rgba(255,255,255,0.3)",
+                    flexShrink: 0
+                  }}
+                />
+                <span>BG</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1096,12 +1466,12 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          backgroundColor: "rgba(9, 9, 11, 0.92)",
+          backgroundColor: popupSurfaceBg,
           backdropFilter: "blur(12px)",
-          border: "1px solid rgba(255, 255, 255, 0.12)",
+          border: popupBorder,
           borderRadius: "10px",
           padding: "10px 14px",
-          boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.3)",
+          boxShadow: popupShadow,
           pointerEvents: "auto"
         }}
       >

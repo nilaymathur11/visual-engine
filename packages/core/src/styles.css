@@ -178,15 +178,14 @@
 
 /* Floating AI Agent Context Popup */
 .floating-ai-popup {
-  position: absolute;
-  z-index: 200;
-  background: rgba(24, 24, 27, 0.95);
-  backdrop-filter: blur(12px);
+  position: relative;
+  z-index: 20;
+  background: hsl(var(--bg-card));
   border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
-  box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5), 0 0 15px hsl(var(--accent-cyan) / 0.15);
-  width: 280px;
+  width: 100%;
+  box-sizing: border-box;
   color: #fafafa;
   display: flex;
   flex-direction: column;
@@ -275,7 +274,7 @@
   }
 
   .floating-ai-popup {
-    width: min(330px, calc(100vw - 24px));
+    width: 100%;
   }
 
   .transaction-bar {
@@ -604,4 +603,9 @@
 .ve-draft-pill[data-dirty="false"] {
   background: rgba(255, 255, 255, 0.04);
   color: hsl(var(--text-muted));
+}
+
+.ve-edit-canvas,
+.ve-edit-canvas *:not(.floating-ai-popup-wrapper):not(.floating-ai-popup-wrapper *):not(.drag-handle):not(.drag-handle *):not(.ve-overlay):not(.ve-overlay *):not([contenteditable="true"]) {
+  cursor: crosshair !important;
 }

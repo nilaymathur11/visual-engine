@@ -62,6 +62,41 @@ export function VisualEngineProvider({
     setGlobalOverrides(localOverrides);
   }, [localOverrides]);
 
+  /**
+   * Applies a single override entry (text, className, src, href, style) to the
+   * matching DOM element on the live page.
+   */
+  const applyOverrideEntryToDom = (veId: string, entry: Record<string, any>) => {
+    if (typeof document === "undefined" || !entry || typeof entry !== "object") return;
+    const domEl = document.querySelector(
+      `[data-ve-id="${CSS.escape(veId)}"]`
+    ) as HTMLElement | null;
+    if (!domEl) return;
+    if (typeof entry.text === "string" && domEl.children.length === 0) {
+      domEl.innerText = entry.text;
+    }
+    if (typeof entry.className === "string") {
+      domEl.className = entry.className;
+    }
+    if (typeof entry.src === "string") {
+      domEl.setAttribute("src", entry.src);
+    }
+    if (typeof entry.href === "string") {
+      domEl.setAttribute("href", entry.href);
+    }
+    if (entry.style && typeof entry.style === "object") {
+      for (const [styleKey, styleValue] of Object.entries(
+        entry.style as Record<string, unknown>
+      )) {
+        if (styleValue === null) {
+          (domEl.style as any)[styleKey] = "";
+        } else {
+          (domEl.style as any)[styleKey] = String(styleValue);
+        }
+      }
+    }
+  };
+
   // The license key lives in memory only. sessionStorage is readable by any script
   // on the page, so a stored key is one XSS away from a leak.
   const [secretKey, setSecretKey] = useState<string | null>(null);
@@ -160,11 +195,24 @@ export function VisualEngineProvider({
     height: number;
   } | null>(null);
 
-  // Undo & Redo stacks
+  const getPageUndoKey = (): string => {
+    if (typeof window === "undefined") return "ve_undo_stack:/";
+    const raw = window.location.pathname || "/";
+    const trimmed = raw.length > 1 ? raw.replace(/\/+$/, "") || "/" : "/";
+    return `ve_undo_stack:${trimmed.slice(0, 300)}`;
+  };
+  const getPageRedoKey = (): string => {
+    if (typeof window === "undefined") return "ve_redo_stack:/";
+    const raw = window.location.pathname || "/";
+    const trimmed = raw.length > 1 ? raw.replace(/\/+$/, "") || "/" : "/";
+    return `ve_redo_stack:${trimmed.slice(0, 300)}`;
+  };
+
+  // Undo & Redo stacks (scoped per page so multi-page apps don't mix history)
   const [undoStack, setUndoStack] = useState<VisualCommand[]>(() => {
     if (typeof window === "undefined") return [];
     try {
-      const saved = sessionStorage.getItem("ve_undo_stack");
+      const saved = sessionStorage.getItem(getPageUndoKey());
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -173,7 +221,7 @@ export function VisualEngineProvider({
   const [redoStack, setRedoStack] = useState<VisualCommand[]>(() => {
     if (typeof window === "undefined") return [];
     try {
-      const saved = sessionStorage.getItem("ve_redo_stack");
+      const saved = sessionStorage.getItem(getPageRedoKey());
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -183,14 +231,14 @@ export function VisualEngineProvider({
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      sessionStorage.setItem("ve_undo_stack", JSON.stringify(undoStack));
+      sessionStorage.setItem(getPageUndoKey(), JSON.stringify(undoStack));
     } catch {}
   }, [undoStack]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      sessionStorage.setItem("ve_redo_stack", JSON.stringify(redoStack));
+      sessionStorage.setItem(getPageRedoKey(), JSON.stringify(redoStack));
     } catch {}
   }, [redoStack]);
 
@@ -282,6 +330,49 @@ export function VisualEngineProvider({
   const originalStylesRef = useRef<Record<string, Record<string, string>>>({});
 
   const [isAuthorized, setIsAuthorized] = useState(false);
+
+  // Re-apply persisted code overrides (text, className, src, href, style) to the
+  // live DOM and AKG nodes after a page refresh or edit-mode mount.
+  useEffect(() => {
+    const entries = Object.entries(localOverrides);
+    if (entries.length === 0) return;
+
+    const applyAll = () => {
+      for (const [veId, entry] of entries) {
+        applyOverrideEntryToDom(veId, entry);
+      }
+    };
+
+    applyAll();
+    const raf =
+      typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame(applyAll)
+        : null;
+
+    setGraphNodes((prev) => {
+      let changed = false;
+      const next = prev.map((n) => {
+        const veId = n.properties?.veId || n.id;
+        const entry = veId ? localOverrides[veId] : undefined;
+        if (
+          entry &&
+          typeof entry.text === "string" &&
+          n.properties?.textContent !== entry.text
+        ) {
+          changed = true;
+          return { ...n, properties: { ...n.properties, textContent: entry.text } };
+        }
+        return n;
+      });
+      return changed ? next : prev;
+    });
+
+    return () => {
+      if (raf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(raf);
+      }
+    };
+  }, [localOverrides, mode, isAuthorized, graphNodes.length]);
   // Signed session token from /auth. The raw key is not sent on every call.
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const sessionTokenRef = useRef<string | null>(null);
@@ -614,6 +705,9 @@ export function VisualEngineProvider({
   const getLocalDraftKey = (): string => `ve_page_draft:${getPageKey()}`;
 
   const buildDraftState = (overrides?: {
+    db?: any;
+    offsets?: Record<string, { x: number; y: number }>;
+    styles?: Record<string, any>;
     locks?: Record<string, DraftLock>;
     comments?: DraftComment[];
     localOverrides?: Record<string, any>;
@@ -622,9 +716,9 @@ export function VisualEngineProvider({
     const comments = overrides?.comments ?? draftCommentsRef.current;
     const codeOverrides = overrides?.localOverrides ?? localOverridesRef.current;
     return {
-      db: draftDb,
-      offsets: draftOffsets,
-      styles: draftStyles,
+      db: overrides?.db ?? draftDb,
+      offsets: overrides?.offsets ?? draftOffsets,
+      styles: overrides?.styles ?? draftStyles,
       styleOrigins: originalStylesRef.current,
       ...(editorNameRef.current.trim() ? { author: editorNameRef.current.trim() } : {}),
       ...(Object.keys(codeOverrides || {}).length > 0 ? { overrides: codeOverrides } : {}),
@@ -634,6 +728,9 @@ export function VisualEngineProvider({
   };
 
   const savePageDraft = async (overrides?: {
+    db?: any;
+    offsets?: Record<string, { x: number; y: number }>;
+    styles?: Record<string, any>;
     locks?: Record<string, DraftLock>;
     comments?: DraftComment[];
     localOverrides?: Record<string, any>;
@@ -989,6 +1086,11 @@ export function VisualEngineProvider({
     };
     setUndoStack((prev) => [...prev, stamped]);
     setRedoStack([]);
+    if (command.type === "LAYOUT_DRAG" && command.payload?.field) {
+      void savePageDraft({
+        offsets: { ...draftOffsets, [command.payload.field]: command.payload.newValue }
+      });
+    }
   };
 
   // CSS property name for each style field name.
@@ -1009,31 +1111,34 @@ export function VisualEngineProvider({
         table = dbNode?.properties.dbTable || "user";
       }
       const tableKey = table || "user";
-      setDraftDb((prev: any) => ({
-        ...prev,
+      const nextDb = {
+        ...draftDb,
         [tableKey]: {
-          ...prev[tableKey],
+          ...draftDb[tableKey],
           [field]: oldValue
         }
-      }));
+      };
+      setDraftDb(nextDb);
+      void savePageDraft({ db: nextDb });
     } else if (command.type === "LAYOUT_DRAG") {
       const { field, oldValue } = command.payload;
-      setDraftOffsets((prev) => ({
-        ...prev,
-        [field]: oldValue
-      }));
+      const nextOffsets = { ...draftOffsets, [field]: oldValue };
+      setDraftOffsets(nextOffsets);
+      void savePageDraft({ offsets: nextOffsets });
     } else if (command.type === "STYLE_TOGGLE") {
       const { field, oldValue, filePath, oldCssValue } = command.payload;
-      setDraftStyles((prev) => ({
-        ...prev,
-        [command.targetVeId]: { ...prev[command.targetVeId], [field]: oldValue }
-      }));
+      const nextStyles = {
+        ...draftStyles,
+        [command.targetVeId]: { ...draftStyles[command.targetVeId], [field]: oldValue }
+      };
+      setDraftStyles(nextStyles);
       if (filePath && oldCssValue !== undefined) {
         const cssProp = styleFieldToCssProp(field);
         await mutateCode(filePath, command.targetVeId, {
           style: { [cssProp]: oldCssValue === "" ? null : oldCssValue }
         });
       }
+      void savePageDraft({ styles: nextStyles });
     } else if (command.type === "CODE_MUTATION") {
       const { field, oldValue, filePath } = command.payload;
       if (filePath) {
@@ -1053,31 +1158,34 @@ export function VisualEngineProvider({
         table = dbNode?.properties.dbTable || "user";
       }
       const tableKey = table || "user";
-      setDraftDb((prev: any) => ({
-        ...prev,
+      const nextDb = {
+        ...draftDb,
         [tableKey]: {
-          ...prev[tableKey],
+          ...draftDb[tableKey],
           [field]: newValue
         }
-      }));
+      };
+      setDraftDb(nextDb);
+      void savePageDraft({ db: nextDb });
     } else if (command.type === "LAYOUT_DRAG") {
       const { field, newValue } = command.payload;
-      setDraftOffsets((prev) => ({
-        ...prev,
-        [field]: newValue
-      }));
+      const nextOffsets = { ...draftOffsets, [field]: newValue };
+      setDraftOffsets(nextOffsets);
+      void savePageDraft({ offsets: nextOffsets });
     } else if (command.type === "STYLE_TOGGLE") {
       const { field, newValue, filePath, newCssValue } = command.payload;
-      setDraftStyles((prev) => ({
-        ...prev,
-        [command.targetVeId]: { ...prev[command.targetVeId], [field]: newValue }
-      }));
+      const nextStyles = {
+        ...draftStyles,
+        [command.targetVeId]: { ...draftStyles[command.targetVeId], [field]: newValue }
+      };
+      setDraftStyles(nextStyles);
       if (filePath && newCssValue !== undefined) {
         const cssProp = styleFieldToCssProp(field);
         await mutateCode(filePath, command.targetVeId, {
           style: { [cssProp]: newCssValue }
         });
       }
+      void savePageDraft({ styles: nextStyles });
     } else if (command.type === "CODE_MUTATION") {
       const { field, newValue, filePath } = command.payload;
       if (filePath) {
@@ -1086,12 +1194,12 @@ export function VisualEngineProvider({
     }
   };
 
-  const handleUndo = () => {
+  const handleUndo = async () => {
     if (undoStack.length === 0) return;
     const cmd = undoStack[undoStack.length - 1];
-    applyCommandInverse(cmd);
     setUndoStack((prev) => prev.slice(0, -1));
     setRedoStack((prev) => [...prev, cmd]);
+    await applyCommandInverse(cmd);
     addLog("info", `[Global Undo] Reverted command: ${cmd.type} on ${cmd.targetVeId}`);
   };
 
@@ -1182,7 +1290,7 @@ export function VisualEngineProvider({
   const canContextualUndo = undoStack.some(isCommandInSelection);
   const canContextualRedo = redoStack.some(isCommandInSelection);
 
-  const handleContextualUndo = () => {
+  const handleContextualUndo = async () => {
     const index = [...undoStack].reverse().findIndex(isCommandInSelection);
 
     if (index === -1) {
@@ -1192,16 +1300,16 @@ export function VisualEngineProvider({
 
     const actualIndex = undoStack.length - 1 - index;
     const cmd = undoStack[actualIndex];
-    applyCommandInverse(cmd);
 
     const newUndo = [...undoStack];
     newUndo.splice(actualIndex, 1);
     setUndoStack(newUndo);
     setRedoStack((prev) => [...prev, cmd]);
+    await applyCommandInverse(cmd);
     addLog("info", `[Contextual Undo] Reverted command: ${cmd.type} on ${getCommandVeId(cmd)}`);
   };
 
-  const handleContextualRedo = () => {
+  const handleContextualRedo = async () => {
     const index = [...redoStack].reverse().findIndex(isCommandInSelection);
 
     if (index === -1) {
@@ -1211,12 +1319,12 @@ export function VisualEngineProvider({
 
     const actualIndex = redoStack.length - 1 - index;
     const cmd = redoStack[actualIndex];
-    applyCommandForward(cmd);
 
     const newRedo = [...redoStack];
     newRedo.splice(actualIndex, 1);
     setRedoStack(newRedo);
     setUndoStack((prev) => [...prev, cmd]);
+    await applyCommandForward(cmd);
     addLog("info", `[Contextual Redo] Re-applied command: ${cmd.type} on ${getCommandVeId(cmd)}`);
   };
 
@@ -1402,6 +1510,14 @@ export function VisualEngineProvider({
     setLockedIdsState({});
     draftCommentsRef.current = [];
     setDraftComments([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem(getPageUndoKey());
+        sessionStorage.removeItem(getPageRedoKey());
+      } catch {}
+    }
     // The saved draft for this page is removed too.
     void clearPageDraft();
     addLog("warn", "Discarded draft changes, locks and comments.");
@@ -1517,36 +1633,13 @@ export function VisualEngineProvider({
       });
       const data = await res.json();
       if (data.success) {
-        if (typeof document !== "undefined") {
-          const domEl = document.querySelector(
-            `[data-ve-id="${CSS.escape(veId)}"]`
-          ) as HTMLElement | null;
-          if (domEl) {
-            if (mutations.text !== undefined && domEl.children.length === 0) {
-              domEl.innerText = mutations.text;
-            }
-            if (mutations.className !== undefined) {
-              domEl.className = mutations.className;
-            }
-            if (typeof mutations.src === "string") {
-              domEl.setAttribute("src", mutations.src);
-            }
-            if (typeof mutations.href === "string") {
-              domEl.setAttribute("href", mutations.href);
-            }
-            if (outgoingMutations.style && typeof outgoingMutations.style === "object") {
-              for (const [styleKey, styleValue] of Object.entries(
-                outgoingMutations.style as Record<string, unknown>
-              )) {
-                if (styleValue === null) {
-                  (domEl.style as any)[styleKey] = "";
-                } else {
-                  (domEl.style as any)[styleKey] = String(styleValue);
-                }
-              }
-            }
-          }
-        }
+        applyOverrideEntryToDom(veId, {
+          ...outgoingMutations,
+          ...(mutations.text !== undefined ? { text: mutations.text } : {}),
+          ...(mutations.className !== undefined ? { className: mutations.className } : {}),
+          ...(typeof mutations.src === "string" ? { src: mutations.src } : {}),
+          ...(typeof mutations.href === "string" ? { href: mutations.href } : {})
+        });
         if (mutations.text !== undefined) {
           setGraphNodes((prev) =>
             prev.map((n) =>
@@ -2566,6 +2659,14 @@ export function VisualEngineProvider({
             setDraftComments([]);
             lockedIdsRef.current = {};
             setLockedIdsState({});
+            setUndoStack([]);
+            setRedoStack([]);
+            if (typeof window !== "undefined") {
+              try {
+                sessionStorage.removeItem(getPageUndoKey());
+                sessionStorage.removeItem(getPageRedoKey());
+              } catch {}
+            }
             // The draft is part of the publish now. A reload must not bring it back.
             void clearPageDraft();
             if (data.pullRequestUrl) {

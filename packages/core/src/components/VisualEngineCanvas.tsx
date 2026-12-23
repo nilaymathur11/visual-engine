@@ -498,7 +498,11 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       semanticTarget.setAttribute("data-ve-id", `${pageFile}:PageView:${tag}:${Date.now() % 100000}:1`);
     }
 
-    const veEl = target.closest("[data-ve-id]") as HTMLElement | null;
+    // If clicking an SVG icon inside a button/link, select the parent button/link.
+    const parentInteractive = target.closest("svg")
+      ? (target.closest("button[data-ve-id], a[data-ve-id]") as HTMLElement | null)
+      : null;
+    const veEl = parentInteractive || (target.closest("[data-ve-id]") as HTMLElement | null);
 
     if (veEl && canvasRef.current) {
       if (veEl === canvasRef.current) {
@@ -534,9 +538,6 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
 
     const target = e.target as HTMLElement;
     if (
-      target.tagName === "INPUT" ||
-      target.tagName === "BUTTON" ||
-      target.tagName === "SELECT" ||
       target.closest(".drag-handle") ||
       target.closest(".floating-ai-popup") ||
       target.closest(".inline-edit-input") ||
@@ -634,6 +635,12 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           setShowAiPopup(false);
           setMarqueeRect(null);
           return;
+        }
+        const interactiveAncestor = targetEl.closest("svg")
+          ? (targetEl.closest("button[data-ve-id], a[data-ve-id]") as HTMLElement | null)
+          : null;
+        if (interactiveAncestor && container.contains(interactiveAncestor)) {
+          targetEl = interactiveAncestor;
         }
         let clickedVeId: string | null = null;
         while (targetEl && targetEl !== container) {
@@ -1129,6 +1136,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
  
             <div
               ref={canvasRef}
+              className={mode === "edit" ? "ve-edit-canvas" : undefined}
               onMouseDown={handleCanvasMouseDown}
               onMouseMove={handleCanvasMouseMove}
               onMouseLeave={handleCanvasMouseLeave}
@@ -1210,8 +1218,6 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                   </div>
                 ))}
 
-              <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
- 
               <div
                 className="ve-stage-container"
                 style={
@@ -1302,7 +1308,12 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                   }
             }
           >
-            <Sidebar />
+            <div style={{ flexShrink: 0 }}>
+              <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
+            </div>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+              <Sidebar />
+            </div>
           </div>
         )}
       </div>
