@@ -103,6 +103,92 @@ export function sanitizeText(text: unknown): SanitizeResult<string> {
   return { ok: true, value: text };
 }
 
+/** One line of plain text for the pull request title. Empty means use the default. */
+export function sanitizePullRequestTitle(value: unknown): SanitizeResult<string> {
+  if (value === undefined || value === null) return { ok: true, value: "" };
+  if (typeof value !== "string") return { ok: false, error: "Pull request title must be a string" };
+  const title = value.trim();
+  if (title.length > 120) {
+    return { ok: false, error: "Pull request title is longer than 120 characters" };
+  }
+  if (/[\r\n\t]/.test(title) || CONTROL_CHARS.test(title)) {
+    return { ok: false, error: "Pull request title must be one line of plain text" };
+  }
+  return { ok: true, value: title };
+}
+
+/** Short plain text for the pull request body. New lines are fine. */
+export function sanitizePullRequestNote(value: unknown): SanitizeResult<string> {
+  if (value === undefined || value === null) return { ok: true, value: "" };
+  if (typeof value !== "string") return { ok: false, error: "Pull request note must be a string" };
+  const note = value.replace(/\r\n?/g, "\n").trim();
+  if (note.length > 500) {
+    return { ok: false, error: "Pull request note is longer than 500 characters" };
+  }
+  if (CONTROL_CHARS.test(note)) {
+    return { ok: false, error: "Pull request note contains control characters" };
+  }
+  return { ok: true, value: note };
+}
+
+/** Name shown in logs, history, drafts and the pull request body. */
+export function sanitizeEditorName(value: unknown): SanitizeResult<string> {
+  if (value === undefined || value === null) return { ok: true, value: "" };
+  if (typeof value !== "string") return { ok: false, error: "Your name must be a string" };
+  const name = value.trim();
+  if (name.length > 80) {
+    return { ok: false, error: "Your name is longer than 80 characters" };
+  }
+  if (/[\r\n\t]/.test(name) || CONTROL_CHARS.test(name)) {
+    return { ok: false, error: "Your name must be one line of plain text" };
+  }
+  return { ok: true, value: name };
+}
+
+export interface SanitizedDraftComment {
+  text: string;
+  element?: string;
+  author?: string;
+}
+
+/** Short draft comments that go into the pull request body. */
+export function sanitizeDraftComments(value: unknown): SanitizeResult<SanitizedDraftComment[]> {
+  if (value === undefined || value === null) return { ok: true, value: [] };
+  if (!Array.isArray(value)) return { ok: false, error: "Draft comments must be a list" };
+  if (value.length > 50) return { ok: false, error: "Too many draft comments" };
+  const clean: SanitizedDraftComment[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return { ok: false, error: "Each draft comment must be an object" };
+    }
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.text !== "string") {
+      return { ok: false, error: "Comment text must be a string" };
+    }
+    const text = entry.text.trim();
+    if (text.length === 0 || text.length > 300) {
+      return { ok: false, error: "Comment text must be 1 to 300 characters" };
+    }
+    if (CONTROL_CHARS.test(text)) {
+      return { ok: false, error: "Comment text contains control characters" };
+    }
+    const comment: SanitizedDraftComment = { text };
+    if (entry.element !== undefined) {
+      if (typeof entry.element !== "string" || entry.element.length > 200 || CONTROL_CHARS.test(entry.element)) {
+        return { ok: false, error: "Comment element name is invalid" };
+      }
+      comment.element = entry.element;
+    }
+    if (entry.author !== undefined) {
+      const author = sanitizeEditorName(entry.author);
+      if (!author.ok) return { ok: false, error: author.error };
+      if (author.value) comment.author = author.value;
+    }
+    clean.push(comment);
+  }
+  return { ok: true, value: clean };
+}
+
 const CLASS_NAME_PATTERN = /^[A-Za-z0-9\s_:/.%[\]()!-]*$/;
 
 export function sanitizeClassName(className: unknown): SanitizeResult<string> {
@@ -115,17 +201,45 @@ export function sanitizeClassName(className: unknown): SanitizeResult<string> {
 }
 
 const STYLE_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]*$/;
+// Color values allow #hex, rgb()/rgba(), hsl()/hsla(), CSS var(--name), or a color keyword.
+// Semicolons, quotes, braces, url() and other functions are refused.
+const STYLE_COLOR_PATTERN =
+  /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(?:rgba?|hsla?)\((?:var\(--[a-zA-Z0-9_-]{1,64}\)|[0-9a-zA-Z%.,\s/+-])*\))$/;
 
-export function sanitizeStyle(style: unknown): SanitizeResult<Record<string, string | number>> {
+export function sanitizeStyle(style: unknown): SanitizeResult<Record<string, string | number>>;
+export function sanitizeStyle(
+  style: unknown,
+  allowNull: true
+): SanitizeResult<Record<string, string | number | null>>;
+export function sanitizeStyle(
+  style: unknown,
+  allowNull = false
+): SanitizeResult<Record<string, string | number | null>> {
   if (style === undefined || style === null) return { ok: true, value: {} };
   if (typeof style !== "object" || Array.isArray(style)) {
     return { ok: false, error: "style must be an object" };
   }
 
-  const clean: Record<string, string | number> = {};
+  const clean: Record<string, string | number | null> = {};
   for (const [key, value] of Object.entries(style as Record<string, unknown>)) {
     if (!STYLE_KEY_PATTERN.test(key)) {
       return { ok: false, error: `Unsupported style property "${key}"` };
+    }
+    // null removes the property from the element style. Only edit routes allow it.
+    if (value === null && allowNull) {
+      clean[key] = null;
+      continue;
+    }
+    if (key === "color" || key === "backgroundColor") {
+      const color = typeof value === "string" ? value.trim() : "";
+      if (!STYLE_COLOR_PATTERN.test(color)) {
+        return {
+          ok: false,
+          error: `Color for "${key}" must be a hex value like #1a2b3c or rgb(...)/hsl(...)`
+        };
+      }
+      clean[key] = color;
+      continue;
     }
     if (typeof value === "number" && Number.isFinite(value)) {
       clean[key] = value;
@@ -138,6 +252,35 @@ export function sanitizeStyle(style: unknown): SanitizeResult<Record<string, str
     return { ok: false, error: `Unsupported value for style property "${key}"` };
   }
   return { ok: true, value: clean };
+}
+
+/**
+ * URLs for image src and link href.
+ * Only http, https, mailto, a site path, or a page anchor are allowed.
+ */
+export function sanitizeUrl(value: unknown): SanitizeResult<string> {
+  if (typeof value !== "string") return { ok: false, error: "URL must be a string" };
+  const url = value.trim();
+  if (url.length === 0 || url.length > 2048) {
+    return { ok: false, error: "URL must be 1 to 2048 characters" };
+  }
+  if (/\s/.test(url) || CONTROL_CHARS.test(url)) {
+    return { ok: false, error: "URL must not contain spaces or control characters" };
+  }
+  const lower = url.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+    return { ok: false, error: "Refused: javascript:, data: and vbscript: links are not allowed" };
+  }
+  const allowed =
+    lower.startsWith("http://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("mailto:") ||
+    (url.startsWith("/") && !url.startsWith("//")) ||
+    url.startsWith("#");
+  if (!allowed) {
+    return { ok: false, error: "Use http://, https://, mailto:, / or # links only" };
+  }
+  return { ok: true, value: url };
 }
 
 /**

@@ -10,7 +10,9 @@ import {
   FileCode,
   Database,
   Key,
-  Lock
+  Lock,
+  Search,
+  X
 } from "lucide-react";
 
 export function AkgTreeVisualizer() {
@@ -33,6 +35,7 @@ export function AkgTreeVisualizer() {
     db: true
   });
   const [expandedNodeIds, setExpandedNodeIds] = useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = useState("");
 
   const toggleExpanded = (path: string) => {
     setExpandedPaths((prev) => ({
@@ -184,6 +187,45 @@ export function AkgTreeVisualizer() {
     });
   }, [selectedNodeId, graphNodes]);
 
+  // Filter nodes by tag, text, veId, name, path or table column.
+  const query = searchQuery.trim().toLowerCase();
+  const isSearching = query.length > 0;
+  const matchesSearch = (node: any) => {
+    if (!isSearching) return true;
+    const p = node.properties || {};
+    const haystack = [
+      node.type,
+      node.id,
+      p.tagName,
+      p.textContent,
+      p.veId,
+      p.name,
+      p.filePath,
+      p.pathPattern,
+      p.dbTable,
+      p.dbColumn
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  };
+  const frontendNodes = graphNodes.filter(
+    (n) =>
+      n.type === "Route" ||
+      n.type === "Page" ||
+      n.type === "Component" ||
+      n.type === "JSXNode"
+  );
+  const dbNodes = graphNodes.filter((n) => n.type === "DatabaseColumn");
+  const filteredFrontend = frontendNodes.filter(matchesSearch);
+  const filteredDb = dbNodes.filter(matchesSearch);
+  const noMatches = isSearching && filteredFrontend.length === 0 && filteredDb.length === 0;
+  const showFrontend = !isSearching || filteredFrontend.length > 0;
+  const showDb = !isSearching || filteredDb.length > 0;
+  const frontendOpen = isSearching || !!expandedPaths["frontend"];
+  const dbOpen = isSearching || !!expandedPaths["db"];
+
   return (
     <div
       style={{
@@ -194,8 +236,68 @@ export function AkgTreeVisualizer() {
         marginBottom: "16px"
       }}
     >
+      <div style={{ position: "relative", marginBottom: "10px" }}>
+        <Search
+          size={13}
+          style={{
+            position: "absolute",
+            left: "8px",
+            top: "50%",
+            transform: "translateY(-50%)",
+            color: "hsl(var(--text-muted))",
+            pointerEvents: "none"
+          }}
+        />
+        <input
+          type="text"
+          data-testid="tree-search-input"
+          aria-label="Search tree"
+          placeholder="Search tree..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSearchQuery("");
+          }}
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            backgroundColor: "hsl(var(--bg-panel, 240 10% 10%) / 0.8)",
+            color: "hsl(var(--text-main))",
+            border: "1px solid hsl(var(--border))",
+            borderRadius: "6px",
+            padding: "6px 26px 6px 27px",
+            fontSize: "11px",
+            outline: "none"
+          }}
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            data-testid="tree-search-clear"
+            aria-label="Clear search"
+            onClick={() => setSearchQuery("")}
+            style={{
+              position: "absolute",
+              right: "5px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              background: "transparent",
+              border: "none",
+              color: "hsl(var(--text-muted))",
+              cursor: "pointer",
+              padding: "2px",
+              display: "flex",
+              alignItems: "center"
+            }}
+          >
+            <X size={12} />
+          </button>
+        )}
+      </div>
+
       <div className="tree-container">
         {/* FRONTEND WORKSPACE */}
+        {showFrontend && (
         <div>
           <div
             className="tree-row"
@@ -205,12 +307,12 @@ export function AkgTreeVisualizer() {
             <ChevronDown
               size={13}
               style={{
-                transform: expandedPaths["frontend"] ? "rotate(0deg)" : "rotate(-90deg)",
+                transform: frontendOpen ? "rotate(0deg)" : "rotate(-90deg)",
                 transition: "transform 0.2s",
                 color: "hsl(var(--text-muted))"
               }}
             />
-            {expandedPaths["frontend"] ? (
+            {frontendOpen ? (
               <FolderOpen size={14} style={{ color: "hsl(var(--accent-cyan))" }} />
             ) : (
               <Folder size={14} style={{ color: "hsl(var(--accent-cyan))" }} />
@@ -218,7 +320,7 @@ export function AkgTreeVisualizer() {
             <span className="tree-row-content">Frontend Workspace</span>
           </div>
 
-          {expandedPaths["frontend"] && (
+          {frontendOpen && (
             <div
               style={{
                 paddingLeft: "16px",
@@ -230,15 +332,7 @@ export function AkgTreeVisualizer() {
                 gap: "2px"
               }}
             >
-              {graphNodes
-                .filter(
-                  (n) =>
-                    n.type === "Route" ||
-                    n.type === "Page" ||
-                    n.type === "Component" ||
-                    n.type === "JSXNode"
-                )
-                .map((node) => {
+              {filteredFrontend.map((node) => {
                   const isSelected = selectedNodeId === node.id || selectedNodeId === node.properties?.veId;
                   const isNodeExpanded = !!expandedNodeIds[node.id];
                   return (
@@ -294,8 +388,24 @@ export function AkgTreeVisualizer() {
             </div>
           )}
         </div>
+        )}
+
+        {noMatches && (
+          <div
+            data-testid="tree-no-match"
+            style={{
+              fontSize: "12px",
+              color: "hsl(var(--text-muted))",
+              padding: "10px 4px",
+              textAlign: "center"
+            }}
+          >
+            No match
+          </div>
+        )}
 
         {/* DATABASE SCHEMAS */}
+        {showDb && (
         <div style={{ marginTop: "12px" }}>
           <div
             className="tree-row"
@@ -305,7 +415,7 @@ export function AkgTreeVisualizer() {
             <ChevronDown
               size={13}
               style={{
-                transform: expandedPaths["db"] ? "rotate(0deg)" : "rotate(-90deg)",
+                transform: dbOpen ? "rotate(0deg)" : "rotate(-90deg)",
                 transition: "transform 0.2s",
                 color: "hsl(var(--text-muted))"
               }}
@@ -314,7 +424,7 @@ export function AkgTreeVisualizer() {
             <span className="tree-row-content">Database Schema</span>
           </div>
 
-          {expandedPaths["db"] && (
+          {dbOpen && (
             <div
               style={{
                 paddingLeft: "16px",
@@ -326,9 +436,7 @@ export function AkgTreeVisualizer() {
                 gap: "2px"
               }}
             >
-              {graphNodes
-                .filter((n) => n.type === "DatabaseColumn")
-                .map((node) => {
+              {filteredDb.map((node) => {
                   const isSelected = selectedNodeId === node.id || selectedNodeId === node.properties?.veId;
                   const isNodeExpanded = !!expandedNodeIds[node.id];
                   return (
@@ -363,6 +471,7 @@ export function AkgTreeVisualizer() {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

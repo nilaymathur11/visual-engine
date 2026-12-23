@@ -319,3 +319,289 @@
     height: 100dvh;
   }
 }
+
+/* shadcn-style Radix Select and DropdownMenu for the studio */
+.ve-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid hsl(var(--border));
+  background: rgba(255, 255, 255, 0.04);
+  color: hsl(var(--text-main));
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.ve-select-trigger:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ve-select-trigger:focus-visible,
+.ve-select-trigger[data-state="open"] {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.45);
+}
+
+.ve-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ve-select-trigger > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ve-select-chevron {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.ve-select-content {
+  z-index: 2147483647;
+  min-width: var(--radix-select-trigger-width);
+  max-height: min(320px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid #27272a;
+  background: #09090b;
+  color: #fafafa;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.ve-select-viewport {
+  padding: 4px;
+  max-height: min(300px, var(--radix-select-content-available-height, 300px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #3f3f46 transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ve-select-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.ve-select-viewport::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 999px;
+  border: 2px solid #09090b;
+}
+
+.ve-select-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ve-select-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 24px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+  color: #e4e4e7;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.ve-select-item[data-highlighted] {
+  background: #27272a;
+  color: #fafafa;
+}
+
+.ve-select-item[data-state="checked"] {
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
+.ve-select-item[data-disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.ve-select-item-indicator {
+  position: absolute;
+  left: 7px;
+  display: inline-flex;
+  align-items: center;
+  color: #818cf8;
+}
+
+.ve-dropdown-content {
+  z-index: 2147483647;
+  min-width: 190px;
+  max-height: min(360px, var(--radix-dropdown-menu-content-available-height));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #3f3f46 transparent;
+  border-radius: 8px;
+  border: 1px solid #27272a;
+  background: #09090b;
+  color: #fafafa;
+  padding: 4px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.ve-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #e4e4e7;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.ve-dropdown-item[data-highlighted],
+.ve-dropdown-item:hover {
+  background: #27272a;
+  color: #fafafa;
+}
+
+.ve-dropdown-item[data-disabled] {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.ve-dropdown-label {
+  padding: 6px 9px 4px;
+  color: #71717a;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ve-dropdown-separator {
+  height: 1px;
+  margin: 4px -4px;
+  background: #27272a;
+}
+
+@keyframes ve-menu-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Compact top bar groups */
+.ve-topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid hsl(var(--border));
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ve-topbar-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: hsl(var(--text-main));
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ve-topbar-icon-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ve-topbar-icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ve-topbar-publish {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #6366f1, #4f46e5);
+  color: #ffffff;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+  transition: filter 0.15s, opacity 0.15s;
+}
+
+.ve-topbar-publish:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.ve-topbar-publish:disabled {
+  background: #27272a;
+  color: #71717a;
+  box-shadow: none;
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ve-draft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ve-draft-pill[data-dirty="true"] {
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+}
+
+.ve-draft-pill[data-dirty="false"] {
+  background: rgba(255, 255, 255, 0.04);
+  color: hsl(var(--text-muted));
+}

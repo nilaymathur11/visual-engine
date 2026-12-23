@@ -402,6 +402,14 @@ pnpm build
 
 `pnpm dev` builds the workspace packages first, so the demo can always resolve `@visualengine/core`.
 
+Build only the public one-package bundle (`@visualengine/studio`):
+
+```bash
+pnpm --filter @visualengine/studio build
+```
+
+The bundle copies the private workspace packages inside itself, so a user installs one package: `npm install @visualengine/studio`.
+
 ### Run Code Linter
 
 Verify code style and TypeScript rules:
@@ -604,11 +612,19 @@ Every workspace belongs to a tenant. The tenant comes from `VISUALENGINE_TENANT_
 | GET | `/api/visualengine/metrics` | Counters and memory for this process. |
 | POST | `/api/visualengine/auth` | License check, returns a session token. |
 | GET | `/api/visualengine/config` | Workspace config. |
+| GET | `/api/visualengine/branches` | Live branch list from GitHub, the default branch, repo name, and default PR title. |
+| POST | `/api/visualengine/github-check` | Checks the GitHub repo and token for the Settings panel. No token in the reply. |
 | GET | `/api/visualengine/db` | Bound rows and live overrides. |
+| GET | `/api/visualengine/draft` | Saved page draft for one page path (`.db`, `.offsets`, `.styles`, `.styleOrigins`, `.author`, `.locks`, `.comments`). |
+| POST | `/api/visualengine/draft` | Save or clear a page draft. Body: `{ page, draft }` or `{ page, clear: true }`. |
+| DELETE | `/api/visualengine/draft` | Remove the saved page draft. Query: `page`. |
 | POST | `/api/visualengine/mutate-code` | One visual edit. Local worktree or draft row. |
 | POST | `/api/visualengine/save` | Batched write in one transaction. |
-| POST | `/api/visualengine/publish` | Branch, commit and pull request. |
-| POST | `/api/visualengine/ai` | One AI prompt over the selected elements. Needs `VISUALENGINE_AI_API_KEY`. |
+| POST | `/api/visualengine/publish` | Branch, commit and pull request. Saves the last published PR per tenant. |
+| POST | `/api/visualengine/revert` | Creates a new branch from the last published PR's base branch, puts the old files back, and opens a revert PR. |
+| POST | `/api/visualengine/setup` | Setup wizard save. Writes GitHub and AI values to the local `.env` on localhost, or returns copy mode on a deployed host. Never returns secrets. |
+| GET | `/api/visualengine/ai/models` | Providers and model names the server allows, plus the default selection. |
+| POST | `/api/visualengine/ai` | One AI prompt over the selected elements. `action: "answer"` asks a question and returns text; no edits. Needs `VISUALENGINE_AI_API_KEY`. |
 
 ### Publish flow
 
@@ -617,10 +633,109 @@ Publish never writes to the base branch:
 1. Group drafts by file.
 2. Reject a file whose hash changed after the draft was made (optimistic lock).
 3. Commit each file to a new branch (`visualengine/publish-<timestamp>`).
-4. Open a pull request into the base branch when `createPullRequest` is true.
+4. Open a pull request into the target branch when `createPullRequest` is true. The Publish dialog gets the live branch list from GitHub. The user picks the target branch. The last picked branch for the repo is used first when it still exists, then the configured branch (`main`), then the GitHub default branch, then the first branch. A chosen branch that does not exist stops the publish.
 5. Promote the drafts to live only when every file succeeds.
 
+The publish body can also include `title` (up to 120 characters, one line), `note` (up to 500 characters), `authorName` (up to 80 characters), `comments` (each up to 300 characters) and `page` (the page path for lock checks).
+The server checks these as plain text and puts the note, `Edited by: <name>` and the draft comments into the pull request body.
+An empty title uses `git.pullRequestTitle` from `visualengine.config.json`, then `VisualEngine: visual edits`.
+
+Publish also checks the locks stored in the page draft. It refuses an override for a locked element id, a locked database column, or a file path locked as a section, even if the request leaves the locks out.
+The save route does the same check before any database write: a changed value for a locked database column, offset or style is refused.
+
+The Publish dialog shows a read-only change list before Confirm: database rows, dragged elements, bold/italic, colors, image/link URLs, and code text.
+Long values are cut with `…`, and an empty list says `No file changes`.
+After a successful publish, the top bar shows a short link to the pull request until the next reload.
+The Settings panel has a **Test GitHub connection** button. It shows the repo name, branch count, default branch, or a plain-word error.
+The last picked branch is stored in browser `localStorage` as `ve_last_branch:<owner>/<repo>`.
+
+### Revert the last publish
+
+After a successful publish that opens a pull request, the server saves the last published PR for the tenant in `visualengine_publishes` (memory fallback when Postgres is offline). The record holds the PR number, its base branch, and for each committed file the old content, old hash and new hash.
+
+In the top bar, **Revert PR** appears while the published PR link is shown. It asks for confirmation, then calls `POST /api/visualengine/revert`.
+The route checks the PR state and refuses with a clear message if the PR is already merged or closed.
+It reads each file from the PR's base branch and refuses if the file changed again after the publish (the hash is neither the old nor the published hash).
+It then creates a branch (`visualengine/revert-<timestamp>`) from the PR's base branch, puts only that PR's old files back, and opens a revert pull request into the same base branch.
+A file that the publish added is removed on the revert branch.
+
+The revert branch is created from the base branch, the restored content matches the old file hash, and the revert PR targets the same base branch.
+
+### Setup wizard, prompt and tour
+
+In edit mode, the top bar has a **Setup** button. It opens a 3-step panel: repository URL and GitHub token, then AI provider and key, then a check step. The check calls `POST /api/visualengine/github-check` and one small `POST /api/visualengine/ai` answer call. An empty or bad value names the field that is wrong.
+
+On localhost, `POST /api/visualengine/setup` writes the five values (`GITHUB_REPO_URL`, `GITHUB_TOKEN`, `VISUALENGINE_AI_PROVIDER`, `VISUALENGINE_AI_API_KEY`, `VISUALENGINE_AI_MODEL`) to `.env` and keeps all other lines. The values take effect for the current server right away. The reply and the logs never include the token or key.
+On a deployed host the server does not write a file. The reply uses copy mode and the panel shows the values to copy into the server `.env` file.
+
+Settings and the setup wizard both have a **Copy setup prompt** button. It copies one plain text block with install steps, env names and a `visualengine.config.json` example. It never fills in a real secret.
+
+A first edit-mode load shows a 4-step tour: click an element, edit, undo, publish. **Skip**, **Done** or Escape closes it. The tour saves `ve_tour_done` in browser `localStorage`, so it shows once per browser.
+
 GitHub calls retry on 429 and 5xx with exponential backoff.
+
+### Saved page drafts
+
+Studio keeps one draft for each tenant and page path.
+The server stores it in the `visualengine_page_drafts` table when Postgres is ready.
+If no database is reachable, it keeps the draft in memory and replies `persisted: false`; Studio also keeps a copy in browser `localStorage`.
+A reload puts the draft back on the page: database text, drag positions, bold and italic, plus the editor name, element locks and draft comments.
+Discard deletes the draft, its locks and its comments, and puts the page, the drag positions and the inline styles back.
+Publish deletes the draft and clears its comments and locks after a successful publish.
+Bold and italic also write `fontWeight` / `fontStyle` into the `.tsx` file through `/mutate-code` (local worktree or draft row).
+The file edit keeps the other inline style values and removes a property when the value is `null`.
+
+### Image, link, color, history and tree tools
+
+Select an `img` or an `a` on the canvas and press **Edit**.
+The popup shows **Image URL** (`src`) or **Link URL** (`href`).
+The server allows only `http://`, `https://`, `mailto:`, `/path` and `#anchor` links.
+It refuses `javascript:`, `data:` and `vbscript:` links with a clear error.
+
+Text elements also have **Text** and **Fill** color inputs in the Edit view.
+They write `color` and `backgroundColor` into the `.tsx` file, undo and redo work the same way as bold and italic, and the change preview lists them.
+The server accepts hex, `rgb()`/`rgba()`, `hsl()`/`hsla()`, `var(--name)` and color keywords. Other values are refused.
+
+**History** in the top bar lists session undo items with time, element and change type.
+Click an item to undo it and every change after it.
+
+Use the search box above the tree to filter by tag, text, `ve-id`, name, path or table column.
+While you type, matching branches stay open and `No match` shows when nothing fits.
+
+### AI preview, Ask, prompt undo and model choice
+
+When the AI returns edits, Studio opens a review panel instead of applying them.
+Each row shows the element, the old value and the new value, with **Accept** and **Reject** buttons.
+Accept applies that row to the draft; Reject drops it; **Close** applies nothing.
+If an element is removed or changed while the panel is open, the row says `Element changed, refresh` and Accept is off.
+
+The AI popup has two tabs: **Edit** and **Ask**.
+Ask sends the selected elements and a short page summary with `action: "answer"`.
+The answer shows in the popup and never changes the page or a file.
+
+Every change from one AI prompt carries the same `promptId`.
+**Undo last prompt** in the top bar undoes every change from that prompt in one step.
+Redo brings the whole prompt back in one step.
+
+**Settings** lists the providers and model names the server allows.
+
+### Editor name, element locks and draft comments
+
+**Settings** has a **Your name** field. The name stays in browser `localStorage` as `ve_editor_name`.
+Each edit log line, change history row, saved draft and the pull request body carries the name; the publish dialog shows `Publishing as: <name>`.
+
+Select an element and use **Lock element** in the Inspector. Only **Admin** and **Owner** can lock or unlock; **User** and **Guest** see the button disabled with a role hint.
+A locked element refuses double-click inline editing, popup edits, AI edits and drag, and shows a short lock hint.
+Server checks read locks from the saved page draft, so `/save` and `/publish` refuse locked ids, locked database columns and locked paths.
+
+Select an element and add a short comment in the Inspector (300 characters max).
+A small comment marker sits on the element on the canvas, and the Publish dialog lists each comment.
+After a successful publish, Studio clears the comments and removes the draft. Discard removes them with the draft too.
+
+**History** in the top bar shows the editor name on each row, and the telemetry log prefixes each line with `[name]`.
+The browser sends a provider id and model name with each AI request.
+The server refuses a provider or model that is not on its short allow-list with HTTP 400.
+The AI key stays on the server and is never sent to the page.
 
 ### Write path
 

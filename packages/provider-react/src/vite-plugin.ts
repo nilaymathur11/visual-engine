@@ -116,6 +116,23 @@ export function visualEnginePlugin(): any {
       }
     },
 
+    // Skip the page reload for source writes made by VisualEngine itself
+    // (AI edits, bold/italic toggles). A person's edit still reloads as usual.
+    handleHotUpdate(ctx: any) {
+      try {
+        if (
+          ctx &&
+          typeof ctx.file === "string" &&
+          VisualEngineServerCore.consumeVisualEngineWrite(ctx.file)
+        ) {
+          return [];
+        }
+      } catch {
+        // Never block Vite hot updates because of this check.
+      }
+      return undefined;
+    },
+
     async transformIndexHtml(html: string, ctx: any) {
       const host = ctx.req?.headers?.host || "localhost:5173";
       const requestUrl = ctx.originalUrl || ctx.req?.url || ctx.path || "";

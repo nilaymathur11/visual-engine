@@ -47,6 +47,17 @@ function InnerApp() {
         </h1>
       </div>
 
+      {/* Image and link editing demo */}
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
+        <img src="/logo.svg" alt="VisualEngine logo" width={28} height={28} />
+        <a
+          href="https://github.com/nilaymathur11/visual-engine"
+          style={{ color: "hsl(var(--primary))", fontSize: "13px", fontWeight: 600 }}>{"Project repository"}
+
+
+        </a>
+      </div>
+
       {/* Grid of Interactive Draggable Cards */}
       <div
         style={{

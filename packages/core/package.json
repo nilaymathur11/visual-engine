@@ -19,6 +19,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@babel/core": "^7.24.6",
+    "@babel/generator": "^7.24.6",
+    "@babel/parser": "^7.24.6",
+    "@babel/traverse": "^7.24.6",
+    "@babel/types": "^7.24.6",
+    "@radix-ui/react-dropdown-menu": "^2.3.1",
+    "@radix-ui/react-select": "^2.5.1",
     "@visualengine/database": "workspace:*",
     "@visualengine/graph-core": "workspace:*",
     "@visualengine/sdk-runtime": "workspace:*",
@@ -26,12 +33,7 @@
     "@visualengine/types": "workspace:*",
     "ioredis": "^5.11.1",
     "lucide-react": "^1.21.0",
-    "pg": "^8.22.0",
-    "@babel/core": "^7.24.6",
-    "@babel/generator": "^7.24.6",
-    "@babel/parser": "^7.24.6",
-    "@babel/traverse": "^7.24.6",
-    "@babel/types": "^7.24.6"
+    "pg": "^8.22.0"
   },
   "peerDependencies": {
     "react": "^19.2.7",

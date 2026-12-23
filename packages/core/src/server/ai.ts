@@ -12,12 +12,116 @@ import { sanitizeClassName, sanitizeStyle, sanitizeText } from "./security";
  * OpenRouter, a local server) and with Anthropic.
  */
 
+export type AiProviderId = "openai" | "anthropic" | "gemini";
+
 export interface AiSettings {
   configured: boolean;
-  provider: "openai" | "anthropic" | "gemini";
+  provider: AiProviderId;
   baseUrl: string;
   model: string;
   apiKey: string;
+}
+
+export interface AiModelChoice {
+  id: AiProviderId;
+  label: string;
+  models: string[];
+}
+
+/** Short list of models the server allows for each provider. */
+export const AI_MODEL_ALLOWLIST: Record<AiProviderId, string[]> = {
+  openai: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini"],
+  anthropic: ["claude-haiku-5-5", "claude-sonnet-4-5", "claude-opus-4-1"],
+  gemini: ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
+};
+
+const AI_PROVIDER_LABELS: Record<AiProviderId, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini"
+};
+
+function defaultBaseUrl(provider: AiProviderId): string {
+  if (provider === "anthropic") return "https://api.anthropic.com/v1";
+  if (provider === "gemini") return "https://generativelanguage.googleapis.com/v1beta/openai";
+  return "https://api.openai.com/v1";
+}
+
+/** Providers and model names the Studio may choose from. */
+export function getAiModelChoices(
+  env: Record<string, string | undefined> = process.env
+): { providers: AiModelChoice[]; defaultProvider: AiProviderId; defaultModel: string } {
+  const settings = readAiSettings(env);
+  const providers = (Object.keys(AI_MODEL_ALLOWLIST) as AiProviderId[]).map((id) => {
+    const models = [...AI_MODEL_ALLOWLIST[id]];
+    if (id === settings.provider && !models.includes(settings.model)) {
+      models.unshift(settings.model);
+    }
+    return { id, label: AI_PROVIDER_LABELS[id], models };
+  });
+  return { providers, defaultProvider: settings.provider, defaultModel: settings.model };
+}
+
+/** Checks the provider and model sent by the browser against the allow-list. */
+export function resolveAiSelection(
+  providerInput: unknown,
+  modelInput: unknown,
+  env: Record<string, string | undefined> = process.env
+): { ok: boolean; provider: AiProviderId; model: string; error?: string } {
+  const settings = readAiSettings(env);
+  const providerRaw =
+    typeof providerInput === "string" && providerInput.trim()
+      ? providerInput.trim().toLowerCase()
+      : settings.provider;
+  if (!(providerRaw in AI_MODEL_ALLOWLIST)) {
+    return {
+      ok: false,
+      provider: settings.provider,
+      model: settings.model,
+      error: `Provider "${providerRaw}" is not allowed.`
+    };
+  }
+  const provider = providerRaw as AiProviderId;
+  const allowedModels = [...AI_MODEL_ALLOWLIST[provider]];
+  if (provider === settings.provider && !allowedModels.includes(settings.model)) {
+    allowedModels.push(settings.model);
+  }
+  const model =
+    typeof modelInput === "string" && modelInput.trim()
+      ? modelInput.trim()
+      : provider === settings.provider
+        ? settings.model
+        : allowedModels[0];
+  if (!allowedModels.includes(model)) {
+    return {
+      ok: false,
+      provider,
+      model,
+      error: `Model "${model}" is not allowed for ${provider}.`
+    };
+  }
+  return { ok: true, provider, model };
+}
+
+/** Builds call settings for the selected provider and model. The key stays on the server. */
+export function withAiSelection(
+  base: AiSettings,
+  selection: { provider: AiProviderId; model: string },
+  env: Record<string, string | undefined> = process.env
+): AiSettings {
+  if (selection.provider === base.provider) {
+    return { ...base, provider: selection.provider, model: selection.model };
+  }
+  // The key and custom base URL belong to the configured provider. Use the
+  // official URL when the user picks a different provider.
+  const rawBaseUrl = (env.VISUALENGINE_AI_BASE_URL || "").trim();
+  const customBase = /^https?:\/\//i.test(rawBaseUrl) ? rawBaseUrl.replace(/\/+$/, "") : "";
+  return {
+    ...base,
+    provider: selection.provider,
+    model: selection.model,
+    baseUrl: selection.provider === "openai" && customBase ? customBase : defaultBaseUrl(selection.provider)
+  };
 }
 
 export interface AiTarget {
@@ -87,12 +191,7 @@ export function readAiSettings(env: Record<string, string | undefined> = process
     provider = "openai";
   }
 
-  const defaultBase =
-    provider === "anthropic"
-      ? "https://api.anthropic.com/v1"
-      : provider === "gemini"
-        ? "https://generativelanguage.googleapis.com/v1beta/openai"
-        : "https://api.openai.com/v1";
+  const defaultBase = defaultBaseUrl(provider);
 
   return {
     configured: apiKey.length > 0,
@@ -136,6 +235,40 @@ export function buildAiMessages(prompt: string, targets: AiTarget[]) {
   ].join("\n");
 
   return { system, user };
+}
+
+/** Instructions for an Ask question. The model answers in text, not edits. */
+export function buildAskMessages(prompt: string, targets: AiTarget[], pageSummary = "") {
+  const system = [
+    "You answer questions about a React page and its selected DOM elements.",
+    "Do not edit anything. Do not return JSON. Answer in plain text in 1 to 4 short sentences.",
+    "Use only the selected element data and page summary given to you. If the answer is not there, say so."
+  ].join("\n");
+  const elements = targets.map((t) => ({
+    veId: t.veId,
+    file: t.filePath,
+    tag: t.tagName,
+    text: t.text,
+    db: t.dbTable && t.dbColumn ? `${t.dbTable}.${t.dbColumn}` : undefined
+  }));
+  const user = [
+    "Page summary:",
+    pageSummary || "(none)",
+    "",
+    "Selected elements:",
+    JSON.stringify(elements),
+    "",
+    "Question:",
+    prompt
+  ].join("\n");
+  return { system, user };
+}
+
+/** Keeps the model answer as small plain text. */
+export function parseAiAnswer(raw: string): string {
+  const text = sanitizeText((raw || "").trim());
+  const value = text.ok ? text.value || "" : "";
+  return value.slice(0, 2000);
 }
 
 /**

@@ -6,6 +6,57 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
   return {
     name: "visualengine-babel-instrumenter",
     visitor: {
+      Program: {
+        enter(programPath: NodePath<t.Program>) {
+          // The override reader only exists in the browser after hydration.
+          // Return the original props during SSR and before overrides load.
+          const hasHelper = programPath.node.body.some(
+            (node) =>
+              t.isFunctionDeclaration(node) &&
+              t.isIdentifier(node.id) &&
+              node.id.name === "_ve_getOverride"
+          );
+          if (hasHelper) return;
+          const helper = t.functionDeclaration(
+            t.identifier("_ve_getOverride"),
+            [t.identifier("id"), t.identifier("props")],
+            t.blockStatement([
+              t.variableDeclaration("const", [
+                t.variableDeclarator(
+                  t.identifier("fn"),
+                  t.conditionalExpression(
+                    t.binaryExpression(
+                      "!==",
+                      t.unaryExpression("typeof", t.identifier("globalThis")),
+                      t.stringLiteral("undefined")
+                    ),
+                    t.memberExpression(
+                      t.identifier("globalThis"),
+                      t.identifier("_ve_getOverride")
+                    ),
+                    t.identifier("undefined")
+                  )
+                )
+              ]),
+              t.returnStatement(
+                t.conditionalExpression(
+                  t.binaryExpression(
+                    "===",
+                    t.unaryExpression("typeof", t.identifier("fn")),
+                    t.stringLiteral("function")
+                  ),
+                  t.callExpression(t.identifier("fn"), [
+                    t.identifier("id"),
+                    t.identifier("props")
+                  ]),
+                  t.identifier("props")
+                )
+              )
+            ])
+          );
+          programPath.unshiftContainer("body", helper);
+        }
+      },
       JSXElement(jsxElementPath: NodePath<t.JSXElement>, state: PluginPass) {
         const openingElement = jsxElementPath.node.openingElement;
         const tagNameNode = openingElement.name;
@@ -34,12 +85,16 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
           "optgroup"
         ].includes(parentTagName.toLowerCase());
 
+        // Next.js metadata and head components must not get a DOM wrapper.
+        const nonVisualComponent = ["Script", "Head"].includes(tagName);
+
         // Check if it's an uppercase React component or Icon
         if (
           /^[A-Z]/.test(tagName) &&
           tagName !== "Fragment" &&
           !tagName.startsWith("React.") &&
-          !invalidWrapperParent
+          !invalidWrapperParent &&
+          !nonVisualComponent
         ) {
           // Check if already wrapped
           if (
@@ -157,6 +212,24 @@ export function visualEngineBabelPlugin(relativeFilePath?: string): PluginObj {
         // Skip uppercase React components (like Icons, Router, etc.)
         // We only instrument standard lowercase HTML elements.
         if (/^[A-Z]/.test(tagName)) {
+          return;
+        }
+
+        // Tags that hold metadata, scripts or the document shell are not UI
+        // content. Some, like <script>, reject extra attributes in Next.js.
+        const skippedTags = [
+          "html",
+          "head",
+          "body",
+          "script",
+          "style",
+          "link",
+          "meta",
+          "base",
+          "noscript",
+          "template"
+        ];
+        if (skippedTags.includes(tagName.toLowerCase())) {
           return;
         }
 

@@ -3,7 +3,36 @@ import { useVisualEngine } from "../context/VisualEngineContext";
 import { Sparkles, Globe, X, Pencil, Undo2, Redo2, ArrowLeft, Save, AlertTriangle } from "lucide-react";
 
 interface AIPopupProps {
-  executeSelectionAiPrompt: () => void;
+  executeSelectionAiPrompt: (mode?: "edit" | "ask") => void;
+}
+
+function rgbToHex(value: string): string {
+  const match = value.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
+  if (!match) return "#ffffff";
+  return (
+    "#" +
+    [match[1], match[2], match[3]]
+      .map((part) => Math.max(0, Math.min(255, Number(part))).toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+function checkUrlValue(value: string): string | null {
+  const url = value.trim();
+  if (!url) return "URL cannot be empty.";
+  if (url.length > 2048) return "URL is too long.";
+  if (/\s/.test(url)) return "URL must not contain spaces.";
+  const lower = url.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+    return "Use http://, https://, mailto:, / or # links only.";
+  }
+  const allowed =
+    lower.startsWith("http://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("mailto:") ||
+    (url.startsWith("/") && !url.startsWith("//")) ||
+    url.startsWith("#");
+  return allowed ? null : "Use http://, https://, mailto:, / or # links only.";
 }
 
 export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
@@ -30,6 +59,10 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     setFocusedOldValue,
     aiPrompt,
     setAiPrompt,
+    aiMode,
+    setAiMode,
+    aiAnswer,
+    aiAnswerError,
     handleContextualUndo,
     handleContextualRedo,
     canContextualUndo,
@@ -38,7 +71,11 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     hasChanges,
     discardChanges,
     saveChanges,
-    mutateCode
+    mutateCode,
+    addLog,
+    showLockHint,
+    isElementLocked,
+    lockedIds
   } = useVisualEngine();
 
   const popupRef = React.useRef<HTMLDivElement>(null);
@@ -68,20 +105,63 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     }
   }, [aiPopupPosition, showAiPopup]);
 
+  const [urlInput, setUrlInput] = React.useState("");
+  const [urlError, setUrlError] = React.useState<string | null>(null);
+
+  const selectedNodes = intersectedNodes
+    .map((id) => graphNodes.find((n) => n.id === id || n.properties.veId === id))
+    .filter((n): n is any => !!n);
+  const isBlockedByLock = (node: any): boolean => {
+    if (!node) return false;
+    const veId = node.properties?.veId || node.id || "";
+    if (veId && isElementLocked(veId)) return true;
+    const dbTable = node.properties?.dbTable;
+    const dbColumn = node.properties?.dbColumn;
+    return Boolean(
+      dbTable &&
+        dbColumn &&
+        Object.values(lockedIds || {}).some(
+          (lock) => lock.dbTable === dbTable && lock.dbColumn === dbColumn
+        )
+    );
+  };
+  const selectedLocked = selectedNodes.some(isBlockedByLock);
+  const urlNodes = selectedNodes.filter((n) =>
+    ["img", "a"].includes(n.properties?.tagName?.toLowerCase())
+  );
+  const activeUrlNode = urlNodes[0];
+  const activeUrlTag = activeUrlNode?.properties?.tagName?.toLowerCase() || "";
+  const activeUrlAttr: "src" | "href" = activeUrlTag === "img" ? "src" : "href";
+  const activeUrlVeId = activeUrlNode?.properties?.veId || activeUrlNode?.id || "";
+  const activeUrlFilePath =
+    activeUrlNode?.properties?.filePath || (activeUrlVeId ? activeUrlVeId.split(":")[0] : "");
+
+  React.useEffect(() => {
+    if (!showAiPopup || !activeUrlVeId) {
+      setUrlInput("");
+      setUrlError(null);
+      return;
+    }
+    const el =
+      typeof document !== "undefined"
+        ? (document.querySelector(`[data-ve-id="${CSS.escape(activeUrlVeId)}"]`) as HTMLElement | null)
+        : null;
+    setUrlInput(el?.getAttribute(activeUrlAttr) || "");
+    setUrlError(null);
+  }, [activeUrlVeId, activeUrlAttr, showAiPopup, isLexicalEdit]);
+
   if (!showAiPopup || !aiPopupPosition || intersectedNodes.length === 0) return null;
 
-  const textNodes = intersectedNodes
-    .map((id) => graphNodes.find((n) => n.id === id || n.properties.veId === id))
-    .filter((n): n is any => {
-      if (!n) return false;
-      const isTextTag = [
-        "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "label", "a", "button", "small", "strong", "em"
-      ].includes(n.properties.tagName?.toLowerCase());
-      const hasDbBinding = !!(n.properties.dbTable && n.properties.dbColumn);
-      return isTextTag || hasDbBinding;
-    });
+  const textNodes = selectedNodes.filter((n) => {
+    const isTextTag = [
+      "h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "label", "a", "button", "small", "strong", "em"
+    ].includes(n.properties.tagName?.toLowerCase());
+    const hasDbBinding = !!(n.properties.dbTable && n.properties.dbColumn);
+    return isTextTag || hasDbBinding;
+  });
 
   const hasTextNode = textNodes.length > 0;
+  const hasUrlNode = urlNodes.length > 0;
 
   // Bold and Italic change the real look of the selected element.
   // The change stays in the draft until the user saves or discards it.
@@ -91,6 +171,11 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
         (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
       ) || textNodes[0];
     if (!activeNode) return;
+    if (isBlockedByLock(activeNode)) {
+      addLog("error", "[Lock] Style edit blocked: element is locked.");
+      showLockHint();
+      return;
+    }
     const veId = activeNode.properties.veId || activeNode.id;
     const el = document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null;
     const cs = el ? getComputedStyle(el) : null;
@@ -102,6 +187,12 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
     const stored = draftStyles[veId]?.[field];
     const current = stored !== undefined ? stored : computed;
     const next = !current;
+    const cssProp = field === "bold" ? "fontWeight" : "fontStyle";
+    const cssOn = field === "bold" ? "bold" : "italic";
+    const nextCssValue = next ? cssOn : "normal";
+    // Value before this toggle, so undo puts it back exactly.
+    const oldCssValue = el ? (el.style as any)[cssProp] || "" : "";
+    const filePath = activeNode.properties.filePath || "";
     setDraftStyles((prev) => ({
       ...prev,
       [veId]: { ...prev[veId], [field]: next }
@@ -110,8 +201,107 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
       id: Math.random().toString(36).substr(2, 9),
       type: "STYLE_TOGGLE",
       targetVeId: veId,
-      payload: { field, oldValue: stored, newValue: next }
+      payload: {
+        field,
+        oldValue: stored,
+        newValue: next,
+        filePath,
+        oldCssValue,
+        newCssValue: nextCssValue
+      }
     });
+    // Write the change into the .tsx file too. Empty old value means no inline value.
+    if (filePath) {
+      mutateCode(filePath, veId, { style: { [cssProp]: nextCssValue } });
+    }
+  };
+
+  // Text color and background color for the active text element.
+  const setElementColor = (field: "color" | "backgroundColor", value: string) => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(value)) return;
+    const activeNode =
+      textNodes.find(
+        (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
+      ) || textNodes[0];
+    if (!activeNode) return;
+    if (isBlockedByLock(activeNode)) {
+      addLog("error", "[Lock] Color edit blocked: element is locked.");
+      showLockHint();
+      return;
+    }
+    const veId = activeNode.properties.veId || activeNode.id;
+    const filePath = activeNode.properties.filePath || "";
+    const el =
+      typeof document !== "undefined"
+        ? (document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null)
+        : null;
+    const stored = draftStyles[veId]?.[field];
+    const oldCssValue = el ? (el.style as any)[field] || "" : "";
+    setDraftStyles((prev) => ({
+      ...prev,
+      [veId]: { ...prev[veId], [field]: value }
+    }));
+    pushHistoryCommand({
+      id: Math.random().toString(36).substr(2, 9),
+      type: "STYLE_TOGGLE",
+      targetVeId: veId,
+      payload: {
+        field,
+        oldValue: stored,
+        newValue: value,
+        filePath,
+        oldCssValue,
+        newCssValue: value
+      }
+    });
+    if (filePath) {
+      mutateCode(filePath, veId, { style: { [field]: value } });
+    }
+  };
+
+  // Change the src of an image or the href of a link.
+  const applyUrlEdit = async () => {
+    if (!activeUrlNode) return;
+    if (isBlockedByLock(activeUrlNode)) {
+      addLog("error", "[Lock] URL edit blocked: element is locked.");
+      showLockHint();
+      return;
+    }
+    const veId = activeUrlVeId;
+    const filePath = activeUrlFilePath;
+    const attr = activeUrlAttr;
+    const error = checkUrlValue(urlInput);
+    if (error) {
+      setUrlError(error);
+      return;
+    }
+    const nextValue = urlInput.trim();
+    const el =
+      typeof document !== "undefined" && veId
+        ? (document.querySelector(`[data-ve-id="${CSS.escape(veId)}"]`) as HTMLElement | null)
+        : null;
+    const oldValue = el?.getAttribute(attr) || "";
+    if (oldValue === nextValue) {
+      setUrlError(null);
+      return;
+    }
+    if (!filePath || !veId) {
+      setUrlError("This element has no source file.");
+      return;
+    }
+    setUrlError(null);
+    const ok = await mutateCode(filePath, veId, { [attr]: nextValue });
+    if (ok) {
+      pushHistoryCommand({
+        id: Math.random().toString(36).substr(2, 9),
+        type: "CODE_MUTATION",
+        targetVeId: veId,
+        payload: { field: attr, oldValue, newValue: nextValue, filePath }
+      });
+      setUrlInput(nextValue);
+    } else {
+      setUrlError("The server refused this URL. Use http://, https://, mailto:, / or # links only.");
+    }
   };
 
   const isPageWide = intersectedNodes.length === 1 && intersectedNodes[0].startsWith("node:page:");
@@ -259,6 +449,8 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             </div>
           </div>
 
+          {textNodes.length > 0 && (
+            <>
           <div
             style={{
               display: "flex",
@@ -336,8 +528,180 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
           </div>
 
           {(() => {
+            const activeColorNode =
+              textNodes.find(
+                (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
+              ) || textNodes[0];
+            const colorVeId = activeColorNode.properties.veId || activeColorNode.id;
+            const colorEl =
+              typeof document !== "undefined" && colorVeId
+                ? (document.querySelector(`[data-ve-id="${CSS.escape(colorVeId)}"]`) as HTMLElement | null)
+                : null;
+            const computed = colorEl ? window.getComputedStyle(colorEl) : null;
+            const draftEntry = draftStyles[colorVeId] || {};
+            const textColor = draftEntry.color || rgbToHex(computed?.color || "");
+            const rawBg = computed?.backgroundColor || "";
+            const bgIsClear =
+              !rawBg ||
+              rawBg === "transparent" ||
+              /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(rawBg);
+            const bgColor =
+              draftEntry.backgroundColor || (bgIsClear ? "#ffffff" : rgbToHex(rawBg));
+            return (
+              <div
+                data-testid="popup-color-row"
+                style={{
+                  display: "flex",
+                  gap: "12px",
+                  alignItems: "center",
+                  borderBottom: "1px solid #27272a",
+                  paddingBottom: "8px"
+                }}
+              >
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    fontSize: "11px",
+                    color: "#a1a1aa"
+                  }}
+                >
+                  Text
+                  <input
+                    type="color"
+                    data-testid="popup-color-text"
+                    aria-label="Text color"
+                    value={textColor}
+                    onChange={(e) => setElementColor("color", e.target.value)}
+                    style={{
+                      width: "28px",
+                      height: "22px",
+                      padding: 0,
+                      border: "1px solid #27272a",
+                      borderRadius: "4px",
+                      background: "#18181b",
+                      cursor: "pointer"
+                    }}
+                  />
+                </label>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    fontSize: "11px",
+                    color: "#a1a1aa"
+                  }}
+                >
+                  Fill
+                  <input
+                    type="color"
+                    data-testid="popup-color-bg"
+                    aria-label="Background color"
+                    value={bgColor}
+                    onChange={(e) => setElementColor("backgroundColor", e.target.value)}
+                    style={{
+                      width: "28px",
+                      height: "22px",
+                      padding: 0,
+                      border: "1px solid #27272a",
+                      borderRadius: "4px",
+                      background: "#18181b",
+                      cursor: "pointer"
+                    }}
+                  />
+                </label>
+              </div>
+            );
+          })()}
+            </>
+          )}
+
+          {activeUrlNode && (
+            <div
+              data-testid="popup-url-editor"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+                borderBottom: "1px solid #27272a",
+                paddingBottom: "8px"
+              }}
+            >
+              <label
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  color: "#a1a1aa"
+                }}
+              >
+                {activeUrlTag === "img" ? "Image URL" : "Link URL"}
+              </label>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <input
+                  type="text"
+                  data-testid="popup-url-input"
+                  aria-label={activeUrlTag === "img" ? "Image URL" : "Link URL"}
+                  value={urlInput}
+                  onChange={(e) => {
+                    setUrlInput(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      applyUrlEdit();
+                    }
+                  }}
+                  placeholder={
+                    activeUrlTag === "img"
+                      ? "https://... or /logo.svg"
+                      : "https://... or /page or #section"
+                  }
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    backgroundColor: "#09090b",
+                    color: "#fafafa",
+                    border: "1px solid #27272a",
+                    borderRadius: "6px",
+                    padding: "6px 8px",
+                    fontSize: "12px",
+                    outline: "none"
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="popup-url-apply"
+                  onClick={applyUrlEdit}
+                  className="ai-popup-btn"
+                  style={{
+                    backgroundColor: "#22d3ee",
+                    color: "#09090b",
+                    border: "none",
+                    borderRadius: "6px",
+                    padding: "6px 10px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer"
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+              {urlError && (
+                <span data-testid="popup-url-error" style={{ fontSize: "11px", color: "#f87171" }}>
+                  {urlError}
+                </span>
+              )}
+            </div>
+          )}
+
+          {(() => {
             if (textNodes.length === 0) {
-              return <div style={{ fontSize: "12px", color: "#71717a", padding: "8px" }}>No text field selected.</div>;
+              if (activeUrlNode) return null;
+              return <div style={{ fontSize: "12px", color: "#71717a", padding: "8px" }}>No editable field selected.</div>;
             }
 
             const activeNode = textNodes.find(n => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId) || textNodes[0];
@@ -495,18 +859,66 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             </button>
           </div>
 
+          <div
+            role="tablist"
+            aria-label="AI mode"
+            style={{
+              display: "flex",
+              gap: "2px",
+              backgroundColor: "#18181b",
+              border: "1px solid #27272a",
+              borderRadius: "6px",
+              padding: "2px",
+              alignSelf: "flex-start"
+            }}
+          >
+            {([
+              { id: "edit", label: "Edit" },
+              { id: "ask", label: "Ask" }
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                data-testid={`ai-tab-${tab.id}`}
+                aria-selected={aiMode === tab.id}
+                onClick={() => setAiMode(tab.id)}
+                style={{
+                  backgroundColor: aiMode === tab.id ? "#27272a" : "transparent",
+                  color: aiMode === tab.id ? "#fafafa" : "#a1a1aa",
+                  border: "none",
+                  borderRadius: "4px",
+                  padding: "4px 10px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <div style={{ fontSize: "11px", color: "#71717a" }}>
             {isPageWide
               ? "Targeting entire page layout & database schemas"
               : `Selected: ${intersectedNodes.map((id) => id.replace("node:", "")).join(", ")}`}
           </div>
 
+          {selectedLocked && (
+            <div data-testid="popup-lock-notice" style={{ fontSize: "11px", color: "#fbbf24", fontWeight: 600 }}>
+              Locked. Unlock it in the Inspector to edit.
+            </div>
+          )}
+
           <textarea
             rows={1}
             placeholder={
-              isPageWide
-                ? "Ask AI to redesign the page..."
-                : "Ask AI to modify selection..."
+              aiMode === "ask"
+                ? "Ask about the selected element..."
+                : isPageWide
+                  ? "Ask AI to redesign the page..."
+                  : "Ask AI to modify selection..."
             }
             name="visualengine-ai-prompt"
             autoComplete="off"
@@ -521,7 +933,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !isAiLoading) {
                 e.preventDefault();
-                executeSelectionAiPrompt();
+                executeSelectionAiPrompt(aiMode);
               }
             }}
             style={{
@@ -539,9 +951,42 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
             }}
           />
 
+          {aiMode === "ask" && (aiAnswer || aiAnswerError) && (
+            <div
+              data-testid="ai-answer-box"
+              style={{
+                backgroundColor: "#111114",
+                border: "1px solid #27272a",
+                borderRadius: "6px",
+                padding: "8px 10px",
+                fontSize: "12px",
+                lineHeight: "1.5",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word"
+              }}
+            >
+              {aiAnswerError ? (
+                <span data-testid="ai-answer-error" style={{ color: "#fca5a5" }}>
+                  {aiAnswerError}
+                </span>
+              ) : (
+                <span data-testid="ai-answer" style={{ color: "#e4e4e7" }}>
+                  {aiAnswer}
+                </span>
+              )}
+            </div>
+          )}
+
           <div style={{ display: "flex", gap: "8px" }}>
             <button
-              onClick={executeSelectionAiPrompt}
+              onClick={() => {
+                if (aiMode === "edit" && selectedLocked) {
+                  addLog("error", "[Lock] AI edit blocked: selected element is locked.");
+                  showLockHint();
+                  return;
+                }
+                executeSelectionAiPrompt(aiMode);
+              }}
               disabled={isAiLoading || !aiPrompt.trim()}
               className="ai-popup-btn"
               style={{
@@ -556,11 +1001,18 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                 cursor: isAiLoading || !aiPrompt.trim() ? "not-allowed" : "pointer"
               }}
             >
-              Submit to AI
+              {aiMode === "ask" ? "Ask AI" : "Submit to AI"}
             </button>
-            {hasTextNode && (
+            {(hasTextNode || hasUrlNode) && aiMode === "edit" && (
               <button
-                onClick={() => setIsLexicalEdit(true)}
+                onClick={() => {
+                  if (selectedLocked) {
+                    addLog("error", "[Lock] Edit blocked: element is locked.");
+                    showLockHint();
+                    return;
+                  }
+                  setIsLexicalEdit(true);
+                }}
                 className="ai-popup-btn-secondary"
                 style={{
                   backgroundColor: "transparent",
@@ -685,6 +1137,13 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                         textNodes.find(
                           (n) => n.id === selectedEditNodeId || n.properties.veId === selectedEditNodeId
                         ) || textNodes[0];
+                      if (activeNode && isBlockedByLock(activeNode)) {
+                        addLog("error", "[Lock] Inline edit blocked: element is locked.");
+                        showLockHint();
+                        setLocalTextDraft(null);
+                        setConfirmAction(null);
+                        return;
+                      }
                       const dbTable = activeNode?.properties?.dbTable;
                       const dbColumn = activeNode?.properties?.dbColumn;
                       const fp = activeNode?.properties?.filePath;

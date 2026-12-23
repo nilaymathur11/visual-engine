@@ -5,6 +5,11 @@ import type { Pool } from "../db-sync/ShardDirectory";
 import type { Redis } from "../db-sync/CacheInvalidationService";
 import { GitSyncService } from "../sync/GitSyncService";
 import { OverrideRegistry } from "../sync/OverrideRegistry";
+import { PageDraftStore, sanitizePageKey, sanitizePageDraftState } from "../sync/PageDraftStore";
+import {
+  PublishedChangeStore,
+  type PublishedFileRecord
+} from "../sync/PublishedChangeStore";
 import {
   loadConfig,
   getSecret,
@@ -21,6 +26,11 @@ import {
   isSameOriginRequest,
   isLocalHost,
   sanitizeText,
+  sanitizePullRequestTitle,
+  sanitizePullRequestNote,
+  sanitizeEditorName,
+  sanitizeDraftComments,
+  sanitizeUrl,
   sanitizeClassName,
   sanitizeStyle,
   sanitizeDbValue,
@@ -33,12 +43,21 @@ import {
   AiNotConfiguredError,
   AiUpstreamError,
   buildAiMessages,
+  buildAskMessages,
   callAiModel,
+  getAiModelChoices,
+  parseAiAnswer,
   parseAiEdits,
   readAiSettings,
+  resolveAiSelection,
+  withAiSelection,
   type AiTarget
 } from "./ai";
 import { IdempotencyStore, Metrics, RateLimiter } from "./metrics";
+import { buildPullRequestBody } from "./publish-body";
+import { diffBranchFile } from "./branch-preview";
+import { validateSetupPayload, writeEnvFile } from "./setupEnv";
+import { findPublishLockConflict, findSaveLockConflict } from "./lock-check";
 import { createSessionToken, readSessionToken, verifySessionToken } from "./session-token";
 
 // Babel is imported statically: this module runs on the dev server only, and a
@@ -66,6 +85,11 @@ function quoteIdent(name: string): string {
 const SQL_IDENTIFIER = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 const SECRET_KEY_PATTERN = /(secret|token|password|apikey|api_key|credential)/i;
+
+// Recent source file writes made by VisualEngine in local dev mode.
+// The Vite plugin reads this list so its own writes do not reload the page.
+const visualEngineWriteMarks = new Map<string, { hash: string; at: number }>();
+const WRITE_MARK_TTL_MS = 10_000;
 
 /**
  * Copies a config object and hides anything that looks like a secret.
@@ -157,6 +181,7 @@ export class VisualEngineServerCore {
   ): Promise<{ ok: boolean; error?: string }> {
     const host = req.headers.host || "localhost:5173";
 
+    const headerKey = (req.headers["x-ve-key"] as string | undefined) || "";
     const token = readSessionToken(req.headers as Record<string, unknown>);
     if (token) {
       const tokenSecret = getTokenSecret();
@@ -168,14 +193,17 @@ export class VisualEngineServerCore {
           return { ok: false, error: "Token belongs to another tenant" };
         }
         if (result.valid) return { ok: true };
-        Metrics.inc("auth.token.invalid");
-        return { ok: false, error: result.reason || "Invalid session token" };
+        // If the session token simply expired and a valid secret key was also
+        // supplied, fall through to license validation instead of failing.
+        if (result.reason !== "Token expired" || !(secretKey || headerKey)) {
+          Metrics.inc("auth.token.invalid");
+          return { ok: false, error: result.reason || "Invalid session token" };
+        }
       }
     }
 
     // The raw key may also arrive in a header. A key in the URL ends up in
     // server logs, browser history and the Referer header.
-    const headerKey = (req.headers["x-ve-key"] as string | undefined) || "";
     const isValid = await this.validateLicenseOnline(secretKey || headerKey, host);
     if (!isValid) return { ok: false, error: "Access denied" };
     return { ok: true };
@@ -200,7 +228,13 @@ export class VisualEngineServerCore {
   public static mutateCodeString(
     code: string,
     veId: string,
-    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+    mutations: {
+      text?: string;
+      className?: string;
+      style?: Record<string, unknown>;
+      src?: string;
+      href?: string;
+    }
   ): string {
     if (!parser || !traverse || !generate || !t) {
       return code;
@@ -214,7 +248,14 @@ export class VisualEngineServerCore {
     // build only), so fall back to the line and column stored inside the veId.
     const parsedVeId = this.parseVeId(veId);
 
-    let mutated = false;
+    // Edit only the changed ranges. A full AST print would reflow the whole file
+    // and make a pull request diff out of unrelated lines.
+    const edits: Array<{ start: number; end: number; text: string }> = [];
+    const attrText = (name: string, value: string) => `${name}=${JSON.stringify(value)}`;
+    const styleValueText = (value: unknown) =>
+      typeof value === "number" ? String(value) : JSON.stringify(String(value));
+    const stylePropText = (key: string, value: unknown) =>
+      `${JSON.stringify(key)}: ${styleValueText(value)}`;
 
     traverse(ast, {
       JSXOpeningElement(pathNode: any) {
@@ -235,75 +276,248 @@ export class VisualEngineServerCore {
             nodeTagName === parsedVeId.tagName;
         }
 
-        if (matchesIdAttr || matchesLocation) {
-          if (typeof mutations.className === "string") {
-            const classAttrIndex = pathNode.node.attributes.findIndex(
-              (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "className"
-            );
-            const newAttr = t.jsxAttribute(
-              t.jsxIdentifier("className"),
-              t.stringLiteral(mutations.className)
-            );
-            if (classAttrIndex >= 0) {
-              pathNode.node.attributes[classAttrIndex] = newAttr;
-            } else {
-              pathNode.node.attributes.push(newAttr);
-            }
-            mutated = true;
-          }
+        if (!matchesIdAttr && !matchesLocation) return;
 
-          if (mutations.style) {
-            const styleAttrIndex = pathNode.node.attributes.findIndex(
-              (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "style"
-            );
-            const properties = Object.entries(mutations.style).map(([k, v]) => {
-              // String keys accept any valid CSS-in-JS name and cannot break the syntax.
-              return t.objectProperty(
-                t.stringLiteral(k),
-                typeof v === "number" ? t.numericLiteral(v) : t.stringLiteral(String(v))
-              );
-            });
-            const newAttr = t.jsxAttribute(
-              t.jsxIdentifier("style"),
-              t.jsxExpressionContainer(t.objectExpression(properties))
-            );
-            if (styleAttrIndex >= 0) {
-              pathNode.node.attributes[styleAttrIndex] = newAttr;
-            } else {
-              pathNode.node.attributes.push(newAttr);
-            }
-            mutated = true;
-          }
+        const opening = pathNode.node;
+        const additions: string[] = [];
 
-          if (typeof mutations.text === "string") {
-            const parentElement = pathNode.parent as any;
-            if (parentElement && parentElement.children) {
-              // Write text as a string literal, so braces or tags in the value
-              // can never turn into code.
-              parentElement.children = [t.jsxExpressionContainer(t.stringLiteral(mutations.text))];
-              mutated = true;
+        const setSimpleAttribute = (name: string, value: string) => {
+          const attr = opening.attributes.find(
+            (item: any) => t.isJSXAttribute(item) && item.name.name === name
+          ) as any;
+          const text = attrText(name, value);
+          if (attr && typeof attr.start === "number" && typeof attr.end === "number") {
+            edits.push({ start: attr.start, end: attr.end, text });
+          } else {
+            additions.push(text);
+          }
+        };
+
+        if (typeof mutations.className === "string") {
+          setSimpleAttribute("className", mutations.className);
+        }
+        for (const attrName of ["src", "href"] as const) {
+          const attrValue = mutations[attrName];
+          if (typeof attrValue === "string") {
+            setSimpleAttribute(attrName, attrValue);
+          }
+        }
+
+        if (mutations.style && typeof mutations.style === "object") {
+          const styleAttr = opening.attributes.find(
+            (attr: any) => t.isJSXAttribute(attr) && attr.name.name === "style"
+          ) as any;
+          const existingExpr =
+            styleAttr &&
+            t.isJSXExpressionContainer(styleAttr.value) &&
+            t.isObjectExpression(styleAttr.value.expression)
+              ? styleAttr.value.expression
+              : null;
+          const properties: any[] = existingExpr ? existingExpr.properties : [];
+          const keyOf = (prop: any): string | null => {
+            if (!t.isObjectProperty(prop) || prop.computed) return null;
+            if (t.isIdentifier(prop.key)) return prop.key.name;
+            if (t.isStringLiteral(prop.key)) return prop.key.value;
+            return null;
+          };
+          const replacedProps = new Map<number, string>();
+          const removedProps = new Set<number>();
+          const addedProps: string[] = [];
+          for (const [key, value] of Object.entries(mutations.style)) {
+            const index = properties.findIndex((prop: any) => keyOf(prop) === key);
+            if (value === null) {
+              if (index >= 0) removedProps.add(index);
+              continue;
+            }
+            if (index >= 0) {
+              replacedProps.set(index, stylePropText(key, value));
+            } else {
+              addedProps.push(stylePropText(key, value));
+            }
+          }
+          if (replacedProps.size > 0 || removedProps.size > 0 || addedProps.length > 0) {
+            const allRemoved = properties.length > 0 && removedProps.size === properties.length;
+            const newStyleText = `style={{ ${addedProps.join(", ")} }}`;
+            if (!styleAttr || !existingExpr || (allRemoved && addedProps.length > 0)) {
+              const text = allRemoved && addedProps.length > 0
+                ? newStyleText
+                : `style={{ ${[
+                    ...properties
+                      .map((prop: any, index: number) =>
+                        removedProps.has(index)
+                          ? null
+                          : replacedProps.get(index) ?? code.slice(prop.start, prop.end)
+                      )
+                      .filter((item: string | null) => item !== null),
+                    ...addedProps
+                  ].join(", ")} }}`;
+              if (styleAttr && typeof styleAttr.start === "number" && typeof styleAttr.end === "number") {
+                edits.push({ start: styleAttr.start, end: styleAttr.end, text });
+              } else {
+                additions.push(text);
+              }
+            } else {
+              if (allRemoved) {
+                edits.push({ start: styleAttr.start, end: styleAttr.end, text: "" });
+              } else {
+                for (const [index, text] of replacedProps) {
+                  const prop = properties[index];
+                  edits.push({ start: prop.start, end: prop.end, text });
+                }
+                // Remove runs of deleted properties together with one comma.
+                const indices = Array.from(removedProps).sort((a, b) => a - b);
+                let runStart = 0;
+                while (runStart < indices.length) {
+                  let runEnd = runStart;
+                  while (
+                    runEnd + 1 < indices.length &&
+                    indices[runEnd + 1] === indices[runEnd] + 1
+                  ) {
+                    runEnd += 1;
+                  }
+                  const firstIndex = indices[runStart];
+                  const lastIndex = indices[runEnd];
+                  const firstProp = properties[firstIndex];
+                  const lastProp = properties[lastIndex];
+                  const nextKept = properties.find(
+                    (prop: any, index: number) =>
+                      index > lastIndex && !removedProps.has(index)
+                  );
+                  if (nextKept) {
+                    edits.push({ start: firstProp.start, end: nextKept.start, text: "" });
+                  } else {
+                    const previousKept = [...properties]
+                      .map((prop: any, index: number) => ({ prop, index }))
+                      .reverse()
+                      .find(({ index }) => index < firstIndex && !removedProps.has(index));
+                    if (previousKept) {
+                      let comma = firstProp.start - 1;
+                      while (comma > previousKept.prop.end && /\s/.test(code[comma])) comma -= 1;
+                      if (code[comma] === ",") {
+                        edits.push({ start: comma, end: lastProp.end, text: "" });
+                      } else {
+                        edits.push({ start: firstProp.start, end: lastProp.end, text: "" });
+                      }
+                    } else {
+                      edits.push({ start: firstProp.start, end: lastProp.end, text: "" });
+                    }
+                  }
+                  runStart = runEnd + 1;
+                }
+                if (addedProps.length > 0 && typeof existingExpr.end === "number") {
+                  const prefix = properties.length > 0 && removedProps.size < properties.length ? ", " : "";
+                  edits.push({
+                    start: existingExpr.end - 1,
+                    end: existingExpr.end - 1,
+                    text: `${prefix}${addedProps.join(", ")}`
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        if (additions.length > 0 && typeof opening.end === "number") {
+          const closeIndex =
+            code[opening.end - 2] === "/" ? opening.end - 2 : opening.end - 1;
+          edits.push({
+            start: closeIndex,
+            end: closeIndex,
+            text: ` ${additions.join(" ")}`
+          });
+        }
+
+        if (typeof mutations.text === "string") {
+          const parentElement = pathNode.parent as any;
+          if (parentElement && Array.isArray(parentElement.children)) {
+            const firstChild = parentElement.children[0];
+            const lastChild = parentElement.children[parentElement.children.length - 1];
+            if (
+              parentElement.children.length > 0 &&
+              firstChild &&
+              lastChild &&
+              typeof firstChild.start === "number" &&
+              typeof lastChild.end === "number"
+            ) {
+              edits.push({
+                start: firstChild.start,
+                end: lastChild.end,
+                text: `{${JSON.stringify(mutations.text)}}`
+              });
+            } else if (
+              parentElement.openingElement &&
+              parentElement.closingElement &&
+              typeof parentElement.openingElement.end === "number" &&
+              typeof parentElement.closingElement.start === "number"
+            ) {
+              edits.push({
+                start: parentElement.openingElement.end,
+                end: parentElement.closingElement.start,
+                text: `{${JSON.stringify(mutations.text)}}`
+              });
             }
           }
         }
       }
     });
 
-    if (mutated) {
-      const output = generate(ast, { retainLines: true }, code);
-      return output.code;
+    if (edits.length === 0) {
+      return code;
     }
-    return code;
+    edits.sort((a, b) => b.start - a.start);
+    let updated = code;
+    for (const edit of edits) {
+      updated = updated.slice(0, edit.start) + edit.text + updated.slice(edit.end);
+    }
+    return updated;
+  }
+
+  /**
+   * Remembers a source write made by VisualEngine. Vite calls
+   * consumeVisualEngineWrite so a tool edit does not reload the page.
+   */
+  public static markVisualEngineWrite(fullPath: string, content: string): void {
+    const now = Date.now();
+    for (const [file, mark] of visualEngineWriteMarks) {
+      if (now - mark.at > WRITE_MARK_TTL_MS) visualEngineWriteMarks.delete(file);
+    }
+    visualEngineWriteMarks.set(path.resolve(fullPath), { hash: sha256(content), at: now });
+  }
+
+  /**
+   * True only when the file still matches a recent VisualEngine write.
+   * A later edit by a person changes the hash, so normal reload still runs.
+   */
+  public static consumeVisualEngineWrite(fullPath: string): boolean {
+    const key = path.resolve(fullPath);
+    const mark = visualEngineWriteMarks.get(key);
+    if (!mark) return false;
+    visualEngineWriteMarks.delete(key);
+    if (Date.now() - mark.at > WRITE_MARK_TTL_MS) return false;
+    try {
+      const current = fs.readFileSync(key, "utf-8");
+      return sha256(current) === mark.hash;
+    } catch {
+      return false;
+    }
   }
 
   public static mutateLocalFile(
     fullPath: string,
     veId: string,
-    mutations: { text?: string; className?: string; style?: Record<string, unknown> }
+    mutations: {
+      text?: string;
+      className?: string;
+      style?: Record<string, unknown>;
+      src?: string;
+      href?: string;
+    }
   ): void {
     const code = fs.readFileSync(fullPath, "utf-8");
     const updated = this.mutateCodeString(code, veId, mutations);
     if (updated !== code) {
       fs.writeFileSync(fullPath, updated, "utf-8");
+      this.markVisualEngineWrite(fullPath, updated);
       console.log(`[VisualEngine] Local code file mutated successfully: ${fullPath}`);
     }
   }
@@ -523,6 +737,31 @@ export class VisualEngineServerCore {
       return true;
     }
 
+    if (
+      (req.url || "").split("?")[0] === "/api/visualengine/ai/models" &&
+      req.method === "GET"
+    ) {
+      const urlObj = new URL(req.url || "/", "http://localhost");
+      const secretKey = urlObj.searchParams.get("secretKey") || "";
+      const auth = await this.authorizeRequest(req, secretKey);
+      if (!auth.ok) {
+        res.setHeader("Content-Type", "application/json");
+        res.statusCode = 401;
+        res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+        return true;
+      }
+      res.setHeader("Content-Type", "application/json");
+      const settings = readAiSettings();
+      res.end(
+        JSON.stringify({
+          success: true,
+          configured: settings.configured,
+          ...getAiModelChoices()
+        })
+      );
+      return true;
+    }
+
     if (requestUrl === "/api/visualengine/ai" && req.method === "POST") {
       onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
@@ -586,8 +825,44 @@ export class VisualEngineServerCore {
             return;
           }
 
+          // The browser may pick a provider and model. The server checks both
+          // against its allow-list and refuses anything else.
+          const selection = resolveAiSelection(payload.provider, payload.model);
+          if (!selection.ok) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                success: false,
+                code: "AI_MODEL_NOT_ALLOWED",
+                error: selection.error || "The selected AI model is not allowed"
+              })
+            );
+            return;
+          }
+          const selectedSettings = withAiSelection(settings, selection);
+          const action = payload.action === "answer" ? "answer" : "edit";
+
+          if (action === "answer") {
+            const pageSummary =
+              typeof payload.pageSummary === "string" ? payload.pageSummary.slice(0, 500) : "";
+            const messages = buildAskMessages(prompt, targets, pageSummary);
+            const rawAnswer = await callAiModel(selectedSettings, messages);
+            const answer = parseAiAnswer(rawAnswer);
+            Metrics.inc("ai.answer");
+            res.end(
+              JSON.stringify({
+                success: true,
+                action: "answer",
+                provider: selectedSettings.provider,
+                model: selectedSettings.model,
+                answer
+              })
+            );
+            return;
+          }
+
           const messages = buildAiMessages(prompt, targets);
-          const answer = await callAiModel(settings, messages);
+          const answer = await callAiModel(selectedSettings, messages);
           const result = parseAiEdits(
             answer,
             targets.map((t) => t.veId)
@@ -597,8 +872,9 @@ export class VisualEngineServerCore {
           res.end(
             JSON.stringify({
               success: true,
-              provider: settings.provider,
-              model: settings.model,
+              action: "edit",
+              provider: selectedSettings.provider,
+              model: selectedSettings.model,
               message: result.message,
               edits: result.edits
             })
@@ -628,7 +904,7 @@ export class VisualEngineServerCore {
       onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
         try {
-          const { filePath, veId, text, className, style } = payload;
+          const { filePath, veId, text, className, style, src, href } = payload;
           const secretKey = payload.secretKey;
 
           const auth = await this.authorizeRequest(req, secretKey);
@@ -655,7 +931,21 @@ export class VisualEngineServerCore {
             }
           }
           if (style !== undefined) {
-            const result = sanitizeStyle(style);
+            const result = sanitizeStyle(style, true);
+            if (!result.ok) {
+              res.end(JSON.stringify({ success: false, error: result.error }));
+              return;
+            }
+          }
+          if (src !== undefined) {
+            const result = sanitizeUrl(src);
+            if (!result.ok) {
+              res.end(JSON.stringify({ success: false, error: result.error }));
+              return;
+            }
+          }
+          if (href !== undefined) {
+            const result = sanitizeUrl(href);
             if (!result.ok) {
               res.end(JSON.stringify({ success: false, error: result.error }));
               return;
@@ -674,11 +964,13 @@ export class VisualEngineServerCore {
             return;
           }
 
-          const mutations = {
+                    const mutations = {
             text: typeof text === "string" ? text : undefined,
             oldText: typeof payload.oldText === "string" ? payload.oldText : undefined,
             className: typeof className === "string" ? className : undefined,
-            style: style as Record<string, unknown> | undefined
+            style: style !== undefined ? (sanitizeStyle(style, true).value as Record<string, unknown>) : undefined,
+            src: typeof src === "string" ? sanitizeUrl(src).value : undefined,
+            href: typeof href === "string" ? sanitizeUrl(href).value : undefined
           };
 
           const isLocal = isLocalHost(req.headers.host);
@@ -690,6 +982,7 @@ export class VisualEngineServerCore {
               const updated = this.mutateCodeString(before, veId, mutations);
               if (updated !== before) {
                 fs.writeFileSync(safe.fullPath, updated, "utf-8");
+                this.markVisualEngineWrite(safe.fullPath, updated);
                 await OverrideRegistry.registerOverride(veId, filePath, mutations, "draft");
                 Metrics.inc("code.mutation.local");
                 console.log(`[VisualEngine] Local code file mutated successfully: ${safe.fullPath}`);
@@ -730,6 +1023,87 @@ export class VisualEngineServerCore {
       return true;
     }
 
+    if (req.url && req.url.startsWith("/api/visualengine/draft")) {
+      const urlObj = new URL(req.url, "http://localhost");
+      if (urlObj.pathname === "/api/visualengine/draft") {
+        if (req.method === "GET" || req.method === "DELETE") {
+          res.setHeader("Content-Type", "application/json");
+          const auth = await this.authorizeRequest(
+            req,
+            urlObj.searchParams.get("secretKey") || undefined
+          );
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return true;
+          }
+          const pageCheck = sanitizePageKey(urlObj.searchParams.get("page") || "/");
+          if (!pageCheck.ok) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: pageCheck.error }));
+            return true;
+          }
+          if (req.method === "DELETE") {
+            const result = await PageDraftStore.deleteDraft(pageCheck.value);
+            res.end(
+              JSON.stringify({ success: true, persisted: result.persisted, message: "Draft removed." })
+            );
+            return true;
+          }
+          const draft = await PageDraftStore.getDraft(pageCheck.value);
+          res.end(JSON.stringify({ success: true, draft, persisted: Boolean(draft) }));
+          return true;
+        }
+
+        if (req.method === "POST") {
+          onJsonBody(req, res, async (payload) => {
+            res.setHeader("Content-Type", "application/json");
+            try {
+              const auth = await this.authorizeRequest(req, payload.secretKey);
+              if (!auth.ok) {
+                res.statusCode = 401;
+                res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+                return;
+              }
+              const pageCheck = sanitizePageKey(payload.page || "/");
+              if (!pageCheck.ok) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ success: false, error: pageCheck.error }));
+                return;
+              }
+              if (payload.clear === true) {
+                const result = await PageDraftStore.deleteDraft(pageCheck.value);
+                res.end(
+                  JSON.stringify({ success: true, persisted: result.persisted, message: "Draft removed." })
+                );
+                return;
+              }
+              const stateCheck = sanitizePageDraftState(payload.draft);
+              if (!stateCheck.ok) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ success: false, error: stateCheck.error }));
+                return;
+              }
+              const result = await PageDraftStore.saveDraft(pageCheck.value, stateCheck.value);
+              res.end(
+                JSON.stringify({
+                  success: true,
+                  persisted: result.persisted,
+                  message: result.persisted
+                    ? "Draft saved to the server."
+                    : "Draft saved in memory only. No database is configured."
+                })
+              );
+            } catch (err: unknown) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              res.end(JSON.stringify({ success: false, error: errMsg }));
+            }
+          });
+          return true;
+        }
+      }
+    }
+
     if (req.url === "/api/visualengine/publish" && req.method === "POST") {
       onJsonBody(req, res, async (payload) => {
         res.setHeader("Content-Type", "application/json");
@@ -741,6 +1115,44 @@ export class VisualEngineServerCore {
             res.statusCode = 401;
             res.statusCode = 401;
             res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return;
+          }
+
+          // The pull request title and note come from the browser. Check them
+          // before any file or branch is touched.
+          const titleCheck = sanitizePullRequestTitle(payload.title);
+          if (!titleCheck.ok) {
+            res.end(JSON.stringify({ success: false, error: titleCheck.error }));
+            return;
+          }
+          const noteCheck = sanitizePullRequestNote(payload.note);
+          if (!noteCheck.ok) {
+            res.end(JSON.stringify({ success: false, error: noteCheck.error }));
+            return;
+          }
+          const authorCheck = sanitizeEditorName(payload.authorName);
+          if (!authorCheck.ok) {
+            res.end(JSON.stringify({ success: false, error: authorCheck.error }));
+            return;
+          }
+          const commentsCheck = sanitizeDraftComments(payload.comments);
+          if (!commentsCheck.ok) {
+            res.end(JSON.stringify({ success: false, error: commentsCheck.error }));
+            return;
+          }
+
+          // Locks live in the stored page draft. The server checks them here so
+          // a browser cannot publish a locked element by leaving them out.
+          const publishPageCheck = sanitizePageKey(payload.page || "/");
+          const publishDraft = publishPageCheck.ok
+            ? await PageDraftStore.getDraft(publishPageCheck.value)
+            : null;
+          const publishLockConflict = findPublishLockConflict(
+            publishDraft?.state?.locks,
+            payload
+          );
+          if (publishLockConflict) {
+            res.end(JSON.stringify({ success: false, error: publishLockConflict }));
             return;
           }
 
@@ -763,7 +1175,8 @@ export class VisualEngineServerCore {
           const hasClientDrafts =
             (payload.offsets && Object.keys(payload.offsets).length > 0) ||
             (payload.styles && Object.keys(payload.styles).length > 0) ||
-            (payload.overrides && Object.keys(payload.overrides).length > 0);
+            (payload.overrides && Object.keys(payload.overrides).length > 0) ||
+            (commentsCheck.value && commentsCheck.value.length > 0);
 
           if (draftList.length === 0 && !hasClientDrafts) {
             res.end(JSON.stringify({ success: true, message: "No drafts to publish" }));
@@ -799,7 +1212,32 @@ export class VisualEngineServerCore {
 
           const branchPrefix = config.git?.publishBranchPrefix || "visualengine/publish";
           const publishBranch = `${branchPrefix}-${Date.now()}`;
-          const baseBranch = repo.baseBranch;
+          // The user can pick the branch the pull request merges into. Default: configured branch.
+          const requestedBase =
+            typeof payload.baseBranch === "string" && payload.baseBranch.trim().length > 0
+              ? payload.baseBranch.trim()
+              : repo.baseBranch;
+          if (!GitSyncService.isValidBranchName(requestedBase)) {
+            res.end(JSON.stringify({ success: false, error: "Invalid target branch name." }));
+            return;
+          }
+          if (requestedBase === publishBranch) {
+            res.end(JSON.stringify({ success: false, error: "Pick a target branch that is not the publish branch." }));
+            return;
+          }
+          const baseBranch = requestedBase;
+          const baseCheck = await GitSyncService.branchExists(baseBranch);
+          if (!baseCheck.exists) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error:
+                  baseCheck.error ||
+                  `Target branch "${baseBranch}" was not found on GitHub. Pick another branch.`
+              })
+            );
+            return;
+          }
 
           const filesMap: Record<string, typeof draftList> = {};
           for (const draft of draftList) {
@@ -808,6 +1246,8 @@ export class VisualEngineServerCore {
           }
 
           const results: Array<{ filePath: string; ok: boolean; error?: string }> = [];
+          // Old content and a hash of the new content for each committed file, so /revert can undo it safely.
+          const publishedFiles: PublishedFileRecord[] = [];
 
           for (const [filePath, fileDrafts] of Object.entries(filesMap)) {
             if (
@@ -846,12 +1286,51 @@ export class VisualEngineServerCore {
             }
 
             let updated = fileContent;
+            let styleError: string | null = null;
+            let urlError: string | null = null;
             for (const draft of fileDrafts) {
+              let safeStyle = draft.style;
+              if (draft.style !== undefined) {
+                const styleCheck = sanitizeStyle(draft.style, true);
+                if (!styleCheck.ok) {
+                  styleError = styleCheck.error || "Invalid style value";
+                  break;
+                }
+                safeStyle = styleCheck.value;
+              }
+              let safeSrc = draft.src;
+              if (draft.src !== undefined) {
+                const srcCheck = sanitizeUrl(draft.src);
+                if (!srcCheck.ok) {
+                  urlError = srcCheck.error || "Invalid image URL";
+                  break;
+                }
+                safeSrc = srcCheck.value;
+              }
+              let safeHref = draft.href;
+              if (draft.href !== undefined) {
+                const hrefCheck = sanitizeUrl(draft.href);
+                if (!hrefCheck.ok) {
+                  urlError = hrefCheck.error || "Invalid link URL";
+                  break;
+                }
+                safeHref = hrefCheck.value;
+              }
               updated = this.mutateCodeString(updated, draft.veId, {
                 text: draft.text,
                 className: draft.className,
-                style: draft.style
+                style: safeStyle,
+                src: safeSrc,
+                href: safeHref
               });
+            }
+            if (styleError) {
+              results.push({ filePath, ok: false, error: `Invalid style: ${styleError}` });
+              continue;
+            }
+            if (urlError) {
+              results.push({ filePath, ok: false, error: `Invalid URL: ${urlError}` });
+              continue;
             }
 
             if (updated === fileContent) {
@@ -882,6 +1361,14 @@ export class VisualEngineServerCore {
                     { branch: publishBranch, createBranchFrom: baseBranch }
                   );
                   results.push({ filePath: matchedPath, ok: commit.ok, error: commit.error });
+                  if (commit.ok) {
+                    publishedFiles.push({
+                      filePath: matchedPath,
+                      oldContent: realContent,
+                      oldHash: sha256(realContent),
+                      newHash: sha256(patched)
+                    });
+                  }
                 }
               }
               continue;
@@ -894,6 +1381,14 @@ export class VisualEngineServerCore {
               { branch: publishBranch, createBranchFrom: baseBranch }
             );
             results.push({ filePath, ok: commit.ok, error: commit.error });
+            if (commit.ok) {
+              publishedFiles.push({
+                filePath,
+                oldContent: fileContent,
+                oldHash: sha256(fileContent),
+                newHash: sha256(updated)
+              });
+            }
           }
 
           // If no .tsx file was directly patched (e.g. Next.js Turbopack runtime-DOM edits, offsets, or styles),
@@ -905,10 +1400,16 @@ export class VisualEngineServerCore {
                 drafts: draftList,
                 offsets: payload.offsets || {},
                 styles: payload.styles || {},
-                overrides: payload.overrides || {}
+                overrides: payload.overrides || {},
+                authorName: authorCheck.value || undefined,
+                comments: commentsCheck.value || []
               },
               null,
               2
+            );
+            const oldOverrides = await GitSyncService.getFileContent(
+              ".visualengine-overrides.json",
+              baseBranch
             );
             const commit = await GitSyncService.commitFileChange(
               ".visualengine-overrides.json",
@@ -921,6 +1422,14 @@ export class VisualEngineServerCore {
               ok: commit.ok,
               error: commit.error
             });
+            if (commit.ok) {
+              publishedFiles.push({
+                filePath: ".visualengine-overrides.json",
+                oldContent: oldOverrides,
+                oldHash: oldOverrides !== null ? sha256(oldOverrides) : null,
+                newHash: sha256(overridesPayload)
+              });
+            }
           }
 
           const failed = results.filter((result) => !result.ok);
@@ -938,17 +1447,36 @@ export class VisualEngineServerCore {
             return;
           }
 
+          const pullRequestTitle =
+            titleCheck.value || config.git?.pullRequestTitle || "VisualEngine: visual edits";
+          const pullRequestBody = buildPullRequestBody({
+            note: noteCheck.value,
+            authorName: authorCheck.value,
+            comments: commentsCheck.value,
+            tenant: getTenantId(),
+            baseBranch,
+            files: results.map((result) => result.filePath)
+          });
           const pullRequest =
             config.git?.createPullRequest === false
               ? null
               : await GitSyncService.openPullRequest(
                   publishBranch,
                   baseBranch,
-                  config.git?.pullRequestTitle || "VisualEngine: visual edits",
-                  `Automated visual edits from VisualEngine.\n\nTenant: ${getTenantId()}\n\nFiles:\n${results
-                    .map((result) => `- ${result.filePath}`)
-                    .join("\n")}`
+                  pullRequestTitle,
+                  pullRequestBody
                 );
+
+          // Remember the last published PR for this tenant so /revert can undo it.
+          await PublishedChangeStore.saveLastPublished({
+            pullRequestNumber: pullRequest?.number ?? null,
+            pullRequestUrl: pullRequest?.url ?? null,
+            title: pullRequestTitle,
+            baseBranch,
+            publishBranch,
+            files: publishedFiles,
+            publishedAt: new Date().toISOString()
+          });
 
           await OverrideRegistry.promoteDrafts();
           Metrics.inc("publish.ok");
@@ -956,16 +1484,664 @@ export class VisualEngineServerCore {
             JSON.stringify({
               success: true,
               branch: publishBranch,
+              baseBranch,
               pullRequestUrl: pullRequest?.url ?? null,
+              pullRequestTitle: pullRequest ? pullRequestTitle : null,
+              pullRequestNumber: pullRequest?.number ?? null,
               files: results,
               message: pullRequest
-                ? `Published to branch ${publishBranch} and opened a pull request.`
+                ? `Published to branch ${publishBranch} and opened a pull request into ${baseBranch}.`
                 : `Published to branch ${publishBranch}.`
             })
           );
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           res.end(JSON.stringify({ success: false, error: errMsg }));
+        }
+      });
+      return true;
+    }
+
+    if (req.url === "/api/visualengine/revert" && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
+        res.setHeader("Content-Type", "application/json");
+        try {
+          const auth = await this.authorizeRequest(req, payload.secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return;
+          }
+
+          const repo = GitSyncService.getRepository();
+          if (!repo) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error:
+                  "Git is not configured. Set GITHUB_REPO_URL and GITHUB_TOKEN in your .env to revert."
+              })
+            );
+            return;
+          }
+
+          const record = await PublishedChangeStore.getLastPublished();
+          if (!record) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: "No published change to revert for this tenant."
+              })
+            );
+            return;
+          }
+          if (record.revertedAt) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: "The last published change was already reverted."
+              })
+            );
+            return;
+          }
+          if (!record.pullRequestNumber) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: "The last publish did not open a pull request. There is nothing to revert on GitHub."
+              })
+            );
+            return;
+          }
+
+          // The pull request must still be open. A merged or closed PR gets a clear message.
+          const prState = await GitSyncService.getPullRequest(record.pullRequestNumber);
+          if (!prState.ok) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: prState.error || "Could not check the published pull request."
+              })
+            );
+            return;
+          }
+          if (prState.merged) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: `Pull request #${record.pullRequestNumber} is already merged. Nothing to revert.`
+              })
+            );
+            return;
+          }
+          if (prState.state === "closed") {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: `Pull request #${record.pullRequestNumber} is already closed. Nothing to revert.`
+              })
+            );
+            return;
+          }
+
+          const revertBase =
+            prState.baseBranch && GitSyncService.isValidBranchName(prState.baseBranch)
+              ? prState.baseBranch
+              : record.baseBranch;
+          if (!GitSyncService.isValidBranchName(revertBase)) {
+            res.end(JSON.stringify({ success: false, error: "Invalid base branch name for revert." }));
+            return;
+          }
+          if (!record.files || record.files.length === 0) {
+            res.end(
+              JSON.stringify({ success: false, error: "The last publish has no files to revert." })
+            );
+            return;
+          }
+
+          const baseCheck = await GitSyncService.branchExists(revertBase);
+          if (!baseCheck.exists) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: baseCheck.error || `Base branch "${revertBase}" was not found on GitHub.`
+              })
+            );
+            return;
+          }
+
+          // Check every file first, before any branch or file is touched.
+          const restorations: Array<{ file: PublishedFileRecord; current: string | null }> = [];
+          for (const file of record.files) {
+            if (!file || typeof file.filePath !== "string" || file.filePath.length > 500) {
+              res.end(JSON.stringify({ success: false, error: "Invalid file in the published record." }));
+              return;
+            }
+            if (
+              file.filePath !== ".visualengine-overrides.json" &&
+              !isSafeRepoPath(file.filePath)
+            ) {
+              res.end(
+                JSON.stringify({ success: false, error: `Access denied: invalid path ${file.filePath}` })
+              );
+              return;
+            }
+            const current = await GitSyncService.getFileContent(file.filePath, revertBase);
+            if (current === null && file.oldContent !== null) {
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  error: `Could not read ${file.filePath} from branch "${revertBase}".`
+                })
+              );
+              return;
+            }
+            if (current !== null && file.newHash) {
+              const currentHash = sha256(current);
+              // Refuse when the file changed again after the publish.
+              const matchesPublished = currentHash === file.newHash;
+              const matchesOld = file.oldHash !== null && currentHash === file.oldHash;
+              if (!matchesPublished && !matchesOld) {
+                Metrics.inc("revert.conflict");
+                res.end(
+                  JSON.stringify({
+                    success: false,
+                    error: `Conflict: ${file.filePath} changed again after the publish. Revert stopped.`
+                  })
+                );
+                return;
+              }
+            }
+            restorations.push({ file, current });
+          }
+
+          const config = loadConfig();
+          const branchPrefix = config.git?.revertBranchPrefix || "visualengine/revert";
+          const revertBranch = `${branchPrefix}-${Date.now()}`;
+          if (!GitSyncService.isValidBranchName(revertBranch)) {
+            res.end(JSON.stringify({ success: false, error: "Invalid revert branch name." }));
+            return;
+          }
+
+          // Cut the new branch from the PR's base branch.
+          const branchResult = await GitSyncService.ensureBranch(revertBranch, revertBase);
+          if (!branchResult.ok) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: branchResult.error || "Could not create the revert branch."
+              })
+            );
+            return;
+          }
+
+          const revertResults: Array<{ filePath: string; ok: boolean; oldHash: string | null }> = [];
+          for (const { file, current } of restorations) {
+            if (file.oldContent === null) {
+              if (current === null) {
+                revertResults.push({ filePath: file.filePath, ok: true, oldHash: file.oldHash });
+                continue;
+              }
+              const removed = await GitSyncService.deleteFile(
+                file.filePath,
+                `VisualEngine: revert ${file.filePath}`,
+                { branch: revertBranch, createBranchFrom: revertBase }
+              );
+              if (!removed.ok) {
+                res.end(
+                  JSON.stringify({
+                    success: false,
+                    error: `Revert stopped: ${removed.error || "could not remove a new file."}`
+                  })
+                );
+                return;
+              }
+              revertResults.push({ filePath: file.filePath, ok: true, oldHash: file.oldHash });
+              continue;
+            }
+
+            const commit = await GitSyncService.commitFileChange(
+              file.filePath,
+              file.oldContent,
+              `VisualEngine: revert visual edit for ${file.filePath}`,
+              { branch: revertBranch, createBranchFrom: revertBase }
+            );
+            if (!commit.ok) {
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  error: `Revert stopped: ${commit.error || "could not put the old file back."}`
+                })
+              );
+              return;
+            }
+            revertResults.push({ filePath: file.filePath, ok: true, oldHash: file.oldHash });
+          }
+
+          const revertTitle = `Revert: ${record.title || "VisualEngine visual edits"} (PR #${record.pullRequestNumber})`.slice(0, 120);
+          const revertBody = `Reverts pull request #${record.pullRequestNumber}.\n\nAutomated revert from VisualEngine.\n\nTenant: ${getTenantId()}\nBase branch: ${revertBase}\n\nFiles:\n${record.files
+            .map((file) => `- ${file.filePath}`)
+            .join("\n")}`;
+          const revertPullRequest = await GitSyncService.openPullRequest(
+            revertBranch,
+            revertBase,
+            revertTitle,
+            revertBody
+          );
+          if (!revertPullRequest) {
+            res.end(
+              JSON.stringify({
+                success: false,
+                branch: revertBranch,
+                baseBranch: revertBase,
+                error:
+                  "The revert branch was created, but GitHub did not open the revert pull request."
+              })
+            );
+            return;
+          }
+
+          await PublishedChangeStore.markReverted();
+          Metrics.inc("revert.ok");
+          res.end(
+            JSON.stringify({
+              success: true,
+              branch: revertBranch,
+              baseBranch: revertBase,
+              pullRequestUrl: revertPullRequest.url,
+              pullRequestNumber: revertPullRequest.number,
+              revertedPullRequestNumber: record.pullRequestNumber,
+              files: revertResults,
+              message: `Created revert branch ${revertBranch} from ${revertBase} and opened pull request #${revertPullRequest.number}.`
+            })
+          );
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          res.end(JSON.stringify({ success: false, error: errMsg }));
+        }
+      });
+      return true;
+    }
+
+    if (req.url && req.url.startsWith("/api/visualengine/branches") && req.method === "GET") {
+      const urlObj = new URL(req.url, "http://localhost");
+      const secretKey = urlObj.searchParams.get("secretKey") || "";
+      const auth = await this.authorizeRequest(req, secretKey);
+      res.setHeader("Content-Type", "application/json");
+      if (!auth.ok) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+        return true;
+      }
+      const repo = GitSyncService.getRepository();
+      if (!repo) {
+        res.end(
+          JSON.stringify({
+            success: true,
+            gitConfigured: false,
+            branches: [],
+            defaultBranch: "main",
+            configuredBranch: null
+          })
+        );
+        return true;
+      }
+      const config = loadConfig();
+      const result = await GitSyncService.listBranches();
+      res.end(
+        JSON.stringify({
+          success: result.ok,
+          gitConfigured: true,
+          repo: `${repo.owner}/${repo.repo}`,
+          defaultTitle: config.git?.pullRequestTitle || "VisualEngine: visual edits",
+          branches: result.branches,
+          defaultBranch: result.defaultBranch,
+          configuredBranch: repo.baseBranch,
+          error: result.error
+        })
+      );
+      return true;
+    }
+
+    if (
+      req.url &&
+      req.url.startsWith("/api/visualengine/branch-preview") &&
+      req.method === "GET"
+    ) {
+      const urlObj = new URL(req.url, "http://localhost");
+      const secretKey = urlObj.searchParams.get("secretKey") || "";
+      const auth = await this.authorizeRequest(req, secretKey);
+      res.setHeader("Content-Type", "application/json");
+      if (!auth.ok) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+        return true;
+      }
+      const branch = urlObj.searchParams.get("branch") || "";
+      if (!GitSyncService.isValidBranchName(branch)) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ success: false, error: "Invalid branch name" }));
+        return true;
+      }
+      const repo = GitSyncService.getRepository();
+      if (!repo) {
+        res.end(
+          JSON.stringify({
+            success: true,
+            branch,
+            baseBranch: "main",
+            configuredBranch: null,
+            files: [],
+            overrides: {},
+            textReplacements: [],
+            count: 0
+          })
+        );
+        return true;
+      }
+      const baseBranch = repo.baseBranch;
+      if (branch === baseBranch) {
+        res.end(
+          JSON.stringify({
+            success: true,
+            branch,
+            baseBranch,
+            configuredBranch: baseBranch,
+            files: [],
+            overrides: {},
+            textReplacements: [],
+            count: 0
+          })
+        );
+        return true;
+      }
+      try {
+        const exists = await GitSyncService.branchExists(branch);
+        if (!exists.ok) {
+          res.end(
+            JSON.stringify({
+              success: false,
+              branch,
+              baseBranch,
+              configuredBranch: baseBranch,
+              error: exists.error || "Could not check the branch."
+            })
+          );
+          return true;
+        }
+        if (!exists.exists) {
+          res.end(
+            JSON.stringify({
+              success: false,
+              branch,
+              baseBranch,
+              configuredBranch: baseBranch,
+              error: `Branch "${branch}" does not exist on GitHub.`
+            })
+          );
+          return true;
+        }
+        const compared = await GitSyncService.compareBranches(baseBranch, branch);
+        if (!compared.ok) {
+          res.end(
+            JSON.stringify({
+              success: false,
+              branch,
+              baseBranch,
+              configuredBranch: baseBranch,
+              error: compared.error || "Could not compare the branch."
+            })
+          );
+          return true;
+        }
+        const overrides: Record<string, any> = {};
+        const files: string[] = [];
+        const textReplacements: Array<{ oldText: string; newText: string }> = [];
+        for (const file of compared.files.slice(0, 40)) {
+          if (file.status === "removed") continue;
+          if (file.filename === ".visualengine-overrides.json") {
+            const raw = await GitSyncService.getFileContent(file.filename, branch);
+            if (!raw) continue;
+            try {
+              const parsed = JSON.parse(raw);
+              const branchOverrides = parsed?.overrides;
+              if (branchOverrides && typeof branchOverrides === "object") {
+                for (const [veId, value] of Object.entries(branchOverrides)) {
+                  if (!value || typeof value !== "object") continue;
+                  const src: any = value;
+                  const entry: Record<string, any> = { veId, status: "branch" };
+                  if (typeof src.filePath === "string") entry.filePath = src.filePath;
+                  if (typeof src.text === "string") entry.text = src.text;
+                  if (typeof src.className === "string") entry.className = src.className;
+                  if (typeof src.src === "string") entry.src = src.src;
+                  if (typeof src.href === "string") entry.href = src.href;
+                  if (src.style && typeof src.style === "object") {
+                    const style: Record<string, any> = {};
+                    for (const [key, styleValue] of Object.entries(src.style)) {
+                      if (typeof styleValue === "string" || typeof styleValue === "number") {
+                        style[key] = styleValue;
+                      }
+                    }
+                    if (Object.keys(style).length > 0) entry.style = style;
+                  }
+                  overrides[veId] = entry;
+                }
+              }
+              const branchStyles = parsed?.styles;
+              if (branchStyles && typeof branchStyles === "object") {
+                for (const [veId, value] of Object.entries(branchStyles)) {
+                  const src: any = value;
+                  if (!src || typeof src !== "object") continue;
+                  const style: Record<string, any> = {};
+                  if (src.bold) style.fontWeight = 700;
+                  if (src.italic) style.fontStyle = "italic";
+                  if (typeof src.color === "string" && /^#[0-9a-fA-F]{3,8}$/.test(src.color)) {
+                    style.color = src.color;
+                  }
+                  if (Object.keys(style).length === 0) continue;
+                  overrides[veId] = {
+                    ...(overrides[veId] || {}),
+                    veId,
+                    status: "branch",
+                    style: { ...(overrides[veId]?.style || {}), ...style }
+                  };
+                }
+              }
+              files.push(file.filename);
+            } catch {
+              // Ignore a malformed branch overrides file.
+            }
+            continue;
+          }
+          if (!/\.(tsx|jsx)$/.test(file.filename)) continue;
+          const [baseContent, headContent] = await Promise.all([
+            GitSyncService.getFileContent(file.filename, baseBranch),
+            GitSyncService.getFileContent(file.filename, branch)
+          ]);
+          if (!baseContent || !headContent || baseContent === headContent) continue;
+          const diff = diffBranchFile(file.filename, baseContent, headContent);
+          if (Object.keys(diff.overrides).length === 0 && diff.textReplacements.length === 0) continue;
+          for (const [veId, entry] of Object.entries(diff.overrides)) {
+            overrides[veId] = { ...(overrides[veId] || {}), ...(entry as any) };
+          }
+          for (const replacement of diff.textReplacements) {
+            if (
+              replacement.newText &&
+              !textReplacements.some(
+                (item) => item.oldText === replacement.oldText && item.newText === replacement.newText
+              )
+            ) {
+              textReplacements.push(replacement);
+            }
+          }
+          files.push(file.filename);
+        }
+        const uncoveredReplacements = textReplacements.filter(
+          (replacement) =>
+            !Object.values(overrides).some(
+              (entry: any) =>
+                entry?.oldText === replacement.oldText && entry?.text === replacement.newText
+            )
+        );
+        res.end(
+          JSON.stringify({
+            success: true,
+            branch,
+            baseBranch,
+            configuredBranch: baseBranch,
+            files,
+            overrides,
+            textReplacements: uncoveredReplacements,
+            count: Object.keys(overrides).length + uncoveredReplacements.length
+          })
+        );
+      } catch (err: unknown) {
+        res.end(
+          JSON.stringify({
+            success: false,
+            branch,
+            baseBranch,
+            configuredBranch: baseBranch,
+            error: err instanceof Error ? err.message : String(err)
+          })
+        );
+      }
+      return true;
+    }
+
+    if (req.url && req.url.startsWith("/api/visualengine/github-check") && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
+        res.setHeader("Content-Type", "application/json");
+        try {
+          const auth = await this.authorizeRequest(req, payload.secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return;
+          }
+          const repo = GitSyncService.getRepository();
+          if (!repo) {
+            res.end(
+              JSON.stringify({
+                success: true,
+                configured: false,
+                ok: false,
+                error:
+                  "GitHub settings (GITHUB_REPO_URL and GITHUB_TOKEN) are not set in your .env."
+              })
+            );
+            return;
+          }
+          const repoName = `${repo.owner}/${repo.repo}`;
+          const result = await GitSyncService.listBranches();
+          if (!result.ok) {
+            res.end(
+              JSON.stringify({
+                success: true,
+                configured: true,
+                ok: false,
+                repo: repoName,
+                defaultBranch: repo.baseBranch,
+                branchCount: 0,
+                error: result.error || "Could not reach GitHub."
+              })
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify({
+              success: true,
+              configured: true,
+              ok: true,
+              repo: repoName,
+              defaultBranch: result.defaultBranch,
+              configuredBranch: repo.baseBranch,
+              branchCount: result.branches.length
+            })
+          );
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          res.end(JSON.stringify({ success: false, error: errMsg }));
+        }
+      });
+      return true;
+    }
+
+    if ((req.url || "").split("?")[0] === "/api/visualengine/setup" && req.method === "POST") {
+      onJsonBody(req, res, async (payload) => {
+        res.setHeader("Content-Type", "application/json");
+        try {
+          const auth = await this.authorizeRequest(req, payload.secretKey);
+          if (!auth.ok) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: auth.error || "Access denied" }));
+            return;
+          }
+          const validation = validateSetupPayload(payload);
+          if (!validation.ok) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                success: false,
+                field: validation.field,
+                error: validation.error
+              })
+            );
+            return;
+          }
+          const values = validation.values;
+          const keys = Object.keys(values);
+          const local = isLocalHost(req.headers.host);
+          if (!local) {
+            // A deployed server may have a read-only file system. Never try to write there.
+            // The reply gives only the key names. The browser shows the values to copy.
+            res.end(
+              JSON.stringify({
+                success: true,
+                saved: false,
+                written: false,
+                mode: "copy",
+                keys,
+                message: "This host cannot write .env. Copy these values into your server .env file, then restart the server."
+              })
+            );
+            return;
+          }
+          const envDir = process.env.VISUALENGINE_ENV_DIR || process.cwd();
+          const written = writeEnvFile(envDir, values);
+          if (!written.ok) {
+            // Never put the values in a log line or a reply.
+            console.warn("[VisualEngine API] Could not write .env file.");
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                success: false,
+                saved: false,
+                written: false,
+                mode: "copy",
+                keys,
+                error: "Could not write .env. Copy the values into your .env file by hand."
+              })
+            );
+            return;
+          }
+          // Make the new values active now, so the Check step works without a restart.
+          for (const key of keys) process.env[key] = values[key];
+          res.end(
+            JSON.stringify({
+              success: true,
+              saved: true,
+              written: true,
+              mode: "local",
+              file: ".env",
+              keys,
+              message: "Saved to .env. Secrets stay on the server."
+            })
+          );
+        } catch (err: unknown) {
+          console.warn("[VisualEngine API] Setup failed.");
+          res.statusCode = 500;
+          res.end(JSON.stringify({ success: false, error: "Could not save setup values." }));
         }
       });
       return true;
@@ -1093,6 +2269,28 @@ export class VisualEngineServerCore {
             if (replayKey) this.idempotency.set(replayKey, output);
             res.end(JSON.stringify(output));
           };
+
+          // Locks live in the stored page draft. Check them before any write,
+          // so a browser cannot save a locked value by leaving locks out.
+          let savePage = "/";
+          if (typeof payload.page === "string") {
+            const pageCheck = sanitizePageKey(payload.page);
+            if (pageCheck.ok) savePage = pageCheck.value;
+          } else if (typeof pageUrl === "string") {
+            try {
+              savePage = new URL(pageUrl, "http://localhost").pathname || "/";
+            } catch {}
+          }
+          const saveDraft = await PageDraftStore.getDraft(savePage);
+          const saveLockConflict = findSaveLockConflict(
+            saveDraft?.state?.locks,
+            saveDraft?.state,
+            payload
+          );
+          if (saveLockConflict) {
+            res.end(JSON.stringify({ success: false, error: saveLockConflict }));
+            return;
+          }
 
           const { settingsId, userId } = getRecordIds();
           const pool = await this.getDbPool();
@@ -1620,7 +2818,7 @@ const docsHtml = `<!DOCTYPE html>
       <h2>1. Add Monorepo Workspace Dependencies</h2>
       <div class="code-container">
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
-        <pre><code>pnpm add visual-engine</code></pre>
+        <pre><code>pnpm add @visualengine/studio</code></pre>
       </div>
 
       <h2>2. Add Vite Plugin (\`vite.config.ts\`)</h2>
@@ -1629,12 +2827,12 @@ const docsHtml = `<!DOCTYPE html>
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
         <pre><code>import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { visualEnginePlugin } from "visual-engine/config";
+import { vitePlugin } from "@visualengine/studio/config";
 
 export default defineConfig({
   plugins: [
     react(),
-    visualEnginePlugin() // Injects data-ve-id tags
+    vitePlugin() // Injects data-ve-id tags
   ]
 });</code></pre>
       </div>
@@ -1643,11 +2841,11 @@ export default defineConfig({
       <div class="code-container">
         <button class="copy-btn" onclick="copyToClipboard(this)">Copy</button>
         <pre><code>// src/main.tsx
-import { bootstrapVisualEngine } from "visual-engine";
+import { bootstrapVisualEngine } from "@visualengine/studio";
 bootstrapVisualEngine(); // Initialized before react renders
 
 // src/App.tsx
-import { VisualEngine } from "visual-engine";
+import { VisualEngine } from "@visualengine/studio";
 
 export default function App() {
   return (
@@ -1657,6 +2855,13 @@ export default function App() {
   );
 }</code></pre>
       </div>
+
+      <h2>4. Add server values to .env</h2>
+      <p>Add VISUALENGINE_SECRET_KEY, GITHUB_REPO_URL, GITHUB_TOKEN, VISUALENGINE_AI_PROVIDER, VISUALENGINE_AI_API_KEY and VISUALENGINE_AI_MODEL to your server .env file. Never commit .env.</p>
+      <p>In edit mode, the top bar Setup button opens a 3-step wizard for the same values. On localhost it writes .env. On a deployed host it shows values to copy. The server reply and logs never show a token or key. Settings and the wizard also have a Copy setup prompt button with no secrets.</p>
+
+      <h2>5. Studio features</h2>
+      <p>Saved page drafts, History undo, element and path locks, draft comments, image/link/color edits, tree search, AI preview rows, Ask, Undo last prompt, and provider/model choice. Publish opens a branch and pull request with a target branch list, title, note, your name and comments. Revert PR puts the old files back on a new branch and stops if the file changed again or the PR is already merged or closed. A first edit-mode load shows a 4-step tour that closes with Skip, Done or Escape.</p>
     </div>
 
     <!-- AST Compiler Tab -->

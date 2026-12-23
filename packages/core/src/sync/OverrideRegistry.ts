@@ -8,6 +8,8 @@ export interface OverrideData {
   text?: string;
   className?: string;
   style?: Record<string, unknown>;
+  src?: string;
+  href?: string;
   /** SHA-256 of the file content this draft was made from. */
   fileHash?: string;
   tenantId?: string;
@@ -17,6 +19,8 @@ export interface OverrideMutation {
   text?: string;
   className?: string;
   style?: Record<string, unknown>;
+  src?: string;
+  href?: string;
 }
 
 export class OverrideRegistry {
@@ -45,6 +49,8 @@ export class OverrideRegistry {
           text TEXT,
           class_name TEXT,
           style TEXT,
+          src TEXT,
+          href TEXT,
           file_hash VARCHAR(64),
           updated_at TIMESTAMPTZ DEFAULT NOW(),
           PRIMARY KEY (tenant_id, ve_id)
@@ -56,6 +62,12 @@ export class OverrideRegistry {
       );
       await pool.query(
         `ALTER TABLE visualengine_overrides ADD COLUMN IF NOT EXISTS file_hash VARCHAR(64)`
+      );
+      await pool.query(
+        `ALTER TABLE visualengine_overrides ADD COLUMN IF NOT EXISTS src TEXT`
+      );
+      await pool.query(
+        `ALTER TABLE visualengine_overrides ADD COLUMN IF NOT EXISTS href TEXT`
       );
       this.isInitialized = true;
     } catch (err: any) {
@@ -101,6 +113,8 @@ export class OverrideRegistry {
           text: entry.mutations.text || undefined,
           className: entry.mutations.className || undefined,
           style: entry.mutations.style,
+          src: entry.mutations.src || undefined,
+          href: entry.mutations.href || undefined,
           fileHash: entry.fileHash,
           tenantId: this.tenantKey()
         };
@@ -114,9 +128,9 @@ export class OverrideRegistry {
     const tenant = this.tenantKey();
 
     entries.forEach((entry, index) => {
-      const base = index * 7;
+      const base = index * 9;
       placeholders.push(
-        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`
+        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9})`
       );
       values.push(
         tenant,
@@ -125,13 +139,15 @@ export class OverrideRegistry {
         entry.status,
         entry.mutations.text || null,
         entry.mutations.className || null,
-        entry.mutations.style ? JSON.stringify(entry.mutations.style) : null
+        entry.mutations.style ? JSON.stringify(entry.mutations.style) : null,
+        entry.mutations.src || null,
+        entry.mutations.href || null
       );
     });
 
     try {
       await pool.query(
-        `INSERT INTO visualengine_overrides (tenant_id, ve_id, file_path, status, text, class_name, style)
+        `INSERT INTO visualengine_overrides (tenant_id, ve_id, file_path, status, text, class_name, style, src, href)
          VALUES ${placeholders.join(", ")}
          ON CONFLICT (tenant_id, ve_id) DO UPDATE
          SET file_path = EXCLUDED.file_path,
@@ -139,6 +155,8 @@ export class OverrideRegistry {
              text = EXCLUDED.text,
              class_name = EXCLUDED.class_name,
              style = EXCLUDED.style,
+             src = EXCLUDED.src,
+             href = EXCLUDED.href,
              updated_at = NOW()`,
         values
       );
@@ -169,7 +187,7 @@ export class OverrideRegistry {
     const pool = ShardDirectory.getShardPool("default");
     try {
       const res = await pool.query(
-        `SELECT ve_id, file_path, status, text, class_name, style, file_hash
+        `SELECT ve_id, file_path, status, text, class_name, style, src, href, file_hash
          FROM visualengine_overrides
          WHERE status = $1 AND tenant_id = $2`,
         [status, tenant]
@@ -189,6 +207,8 @@ export class OverrideRegistry {
           text: row.text || undefined,
           className: row.class_name || undefined,
           style: styleObj,
+          src: row.src || undefined,
+          href: row.href || undefined,
           fileHash: row.file_hash || undefined,
           tenantId: tenant
         };

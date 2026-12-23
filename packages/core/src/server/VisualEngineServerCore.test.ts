@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as parser from "@babel/parser";
 import traverse from "@babel/traverse";
 import { VisualEngineServerCore } from "./VisualEngineServerCore";
+import { GitSyncService } from "../sync/GitSyncService";
 
 describe("VisualEngineServerCore.parseVeId", () => {
   it("splits a veId and keeps colons inside the file path", () => {
@@ -83,6 +84,35 @@ describe("VisualEngineServerCore.mutateCodeString", () => {
     });
     expect(updated).toBe(code);
   });
+
+  it("keeps the formatting of lines that did not change", () => {
+    const formatted = [
+      "import {",
+      "  Alpha,",
+      "  Beta,",
+      '} from "example";',
+      "",
+      "export function App() {",
+      "  return (",
+      '    <main className="page">',
+      "      <h1 className=\"title\">Old text</h1>",
+      "    </main>",
+      "  );",
+      "}",
+      ""
+    ].join("\n");
+
+    const updated = VisualEngineServerCore.mutateCodeString(
+      formatted,
+      "src/App.tsx:App:h1:9:6",
+      { text: "New text" }
+    );
+
+    expect(updated).toContain('import {\n  Alpha,\n  Beta,\n} from "example";');
+    expect(updated).toContain('    <main className="page">\n');
+    expect(updated).toContain("New text");
+    expect(updated).not.toContain("Old text");
+  });
 });
 
 describe("VisualEngineServerCore license check", () => {
@@ -122,5 +152,139 @@ describe("VisualEngineServerCore license check", () => {
     await expect(
       VisualEngineServerCore.validateLicenseOnline("wrong-key", "dripcheck-beta.vercel.app")
     ).resolves.toBe(false);
+  });
+});
+
+describe("GitSyncService.isValidBranchName", () => {
+  it("accepts normal branch names", () => {
+    for (const name of ["main", "develop", "release/1.2", "feature/login-page", "fix_123"]) {
+      expect(GitSyncService.isValidBranchName(name)).toBe(true);
+    }
+  });
+
+  it("rejects names GitHub would refuse or that break the API path", () => {
+    for (const name of [
+      "",
+      " main",
+      "main ",
+      "-bad",
+      "a..b",
+      "a//b",
+      "/main",
+      "main/",
+      "main.lock",
+      "main.",
+      "a b",
+      "a~b",
+      "a^b",
+      "a:b",
+      "a?b",
+      "a*b",
+      "a[b",
+      "a\\b",
+      "@{upstream}",
+      "HEAD",
+      "@",
+      "x".repeat(201)
+    ]) {
+      expect(GitSyncService.isValidBranchName(name)).toBe(false);
+    }
+  });
+
+  it("rejects non-string input", () => {
+    expect(GitSyncService.isValidBranchName(undefined)).toBe(false);
+    expect(GitSyncService.isValidBranchName(null)).toBe(false);
+    expect(GitSyncService.isValidBranchName(42)).toBe(false);
+  });
+});
+
+describe("VisualEngineServerCore.mutateCodeString style edits", () => {
+  const code = [
+    "export function App() {",
+    "  return (",
+    '    <h1 data-ve-id="src/App.tsx:App:h1:3:4" style={{ fontWeight: 800, color: "red" }}>Title</h1>',
+    "  );",
+    "}"
+  ].join("\n");
+  const veId = "src/App.tsx:App:h1:3:4";
+
+  function parses(source: string) {
+    return parser.parse(source, { sourceType: "module", plugins: ["jsx", "typescript"] });
+  }
+
+  it("merges a style change and keeps the other inline styles", () => {
+    const updated = VisualEngineServerCore.mutateCodeString(code, veId, {
+      style: { fontStyle: "italic" }
+    });
+    expect(updated).toContain("fontWeight");
+    expect(updated).toContain("800");
+    expect(updated).toContain("color");
+    expect(updated).toContain('"red"');
+    expect(updated).toContain("fontStyle");
+    expect(updated).toContain('"italic"');
+    expect(() => parses(updated)).not.toThrow();
+  });
+
+  it("replaces an existing style value", () => {
+    const updated = VisualEngineServerCore.mutateCodeString(code, veId, {
+      style: { fontWeight: "normal" }
+    });
+    expect(updated).toContain('"fontWeight": "normal"');
+    expect(updated).not.toContain("800");
+    expect(updated).toContain('"red"');
+  });
+
+  it("removes a style property when the value is null", () => {
+    const updated = VisualEngineServerCore.mutateCodeString(code, veId, {
+      style: { fontWeight: null }
+    });
+    expect(updated).not.toContain("fontWeight");
+    expect(updated).toContain("color");
+    expect(updated).toContain('"red"');
+    expect(() => parses(updated)).not.toThrow();
+  });
+
+  it("removes the whole style attribute when no property is left", () => {
+    const single = [
+      "export function App() {",
+      "  return (",
+      '    <h1 data-ve-id="src/App.tsx:App:h1:3:4" style={{ fontStyle: "italic" }}>Title</h1>',
+      "  );",
+      "}"
+    ].join("\n");
+    const updated = VisualEngineServerCore.mutateCodeString(single, veId, {
+      style: { fontStyle: null }
+    });
+    expect(updated).not.toContain("style=");
+    expect(() => parses(updated)).not.toThrow();
+  });
+
+  it("adds a style attribute when the element has none", () => {
+    const plain = [
+      "export function App() {",
+      "  return (",
+      '    <h1 data-ve-id="src/App.tsx:App:h1:3:4">Title</h1>',
+      "  );",
+      "}"
+    ].join("\n");
+    const updated = VisualEngineServerCore.mutateCodeString(plain, veId, {
+      style: { fontWeight: "bold" }
+    });
+    expect(updated).toContain('"fontWeight": "bold"');
+    expect(() => parses(updated)).not.toThrow();
+  });
+
+  it("leaves the code unchanged when a removed style property was not there", () => {
+    const plain = [
+      "export function App() {",
+      "  return (",
+      '    <h1 data-ve-id="src/App.tsx:App:h1:3:4">Title</h1>',
+      "  );",
+      "}"
+    ].join("\n");
+    const updated = VisualEngineServerCore.mutateCodeString(plain, veId, {
+      style: { fontWeight: null }
+    });
+    expect(updated).toBe(plain);
   });
 });

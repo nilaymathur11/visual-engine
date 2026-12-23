@@ -55,8 +55,8 @@ export function TelemetryLogger() {
           if (log.type === "warn") color = "#fbbf24";
           if (log.type === "error") color = "#f43f5e";
           return (
-            <div key={index} style={{ color }}>
-              [{log.time}] {log.text}
+            <div key={index} data-testid="log-entry" data-author={log.author || ""} style={{ color }}>
+              [{log.time}] {log.author ? `[${log.author}] ` : ""}{log.text}
             </div>
           );
         })}

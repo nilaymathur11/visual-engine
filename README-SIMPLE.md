@@ -120,6 +120,24 @@ Inside `packages/core/src/`:
 8. If the words live in the code file, the studio calls `POST /api/visualengine/mutate-code`. The server checks the file path, parses the file, swaps the text as a **string literal** (so `{...}` cannot become code), writes the file, and returns a hash.
 9. Later you press Publish: `POST /api/visualengine/publish`. It either promotes the change locally, or makes a branch and opens a pull request on GitHub.
 
+Images and links use the same file step. The server allows only `http://`, `https://`, `mailto:`, `/path` and `#anchor` links. It refuses `javascript:` and `data:` links. Color changes write a hex color to the file. The **History** panel can undo back to an earlier change. The tree search box filters by tag, text or id.
+
+When the AI sends changes, a panel shows each change first. Press **Accept** to apply one row, or **Reject** to drop it. Press **Close** to apply nothing. If the element changed while the panel is open, the row says `Element changed, refresh`. The **Ask** tab asks a question and shows the answer; it does not change the page. **Undo last prompt** undoes every change from one AI prompt in one step. **Settings** lists the AI providers and models the server allows.
+
+**Settings** also has a **Your name** box. Your name is saved in this browser. It shows on each edit log line, each History row, each saved draft and in the pull request text.
+
+In the Inspector you can press **Lock element**. Only **Admin** and **Owner** can do this. A locked element will not change by double-click, popup edit, AI edit or drag. The server also says no when a saved or published change touches a locked element.
+
+You can also add short comments on the selected element (300 characters max). A small comment marker shows on the element. The Publish dialog lists the comments, and the comments go into the pull request text. After a good publish, the comments are cleared. If you press Discard, the comments go away with the draft.
+
+After you publish, the top bar shows the pull request link and a **Revert PR** button. Press it and confirm. The server looks up the last published pull request for your workspace. It makes a new branch from that pull request's base branch, puts the old files back, and opens a revert pull request. It only touches the files from that publish. It says no if the file changed again after the publish, or if the pull request is already merged or closed. The old file content and hashes stay on the server in the `visualengine_publishes` table (or in memory when Postgres is offline).
+
+On your first edit-mode visit, a short tour shows 4 steps: click an element, edit it, undo the change, and publish. Press **Next** and **Back** to move. Press **Skip**, **Done** or Escape to close it. The tour stays closed after that, because the browser stores a small flag named `ve_tour_done`.
+
+The top bar also has a **Setup** button. It opens a 3-step panel. Step 1 asks for your repository URL and GitHub token. Step 2 asks for your AI provider and key. Step 3 saves the values and runs two checks: the GitHub check and one small AI call. If a value is missing, the panel says which field is wrong. On localhost, the values go into your `.env` file. The server reply and the logs never show your token or key. On a deployed site the server may not be able to write `.env`, so the panel shows the values for you to copy into your server `.env` file.
+
+**Settings** and the setup wizard have a **Copy setup prompt** button. It copies one plain text block with the install steps, the environment variable names and a config example. You can paste it into another AI tool. It never contains a real key or token.
+
 Every write route does the same checks first: same origin, rate limit, valid token, safe path, safe text, safe SQL names.
 
 ---
@@ -586,6 +604,23 @@ The reply names the branch and the pull request:
 }
 ```
 
+Add `"baseBranch":"develop"` in the publish body to merge the pull request into another branch.
+Without it, publish uses the branch set in `visualengine.config.json` (`main` by default).
+In the Studio, the Publish dialog loads the live branch list from GitHub and lets the user pick the target branch.
+The branch list endpoint is `GET /api/visualengine/branches`.
+A target branch that does not exist on GitHub stops the publish with a clear error.
+
+The reply also contains `"baseBranch"`.
+The publish body can also contain `"title"` (one line, up to 120 characters) and `"note"` (up to 500 characters).
+The server puts them into the pull request title and body.
+An empty title uses the title from `visualengine.config.json`, then `VisualEngine: visual edits`.
+Before Confirm, the Publish dialog lists the changes: database rows, moves, bold or italic, and text changes.
+After a publish, the top bar shows a short link to the pull request until you reload.
+Studio remembers the last branch you picked for the repo in the browser.
+If that branch is gone from GitHub later, Studio picks the default branch again.
+The **Settings** button opens a panel with **Test GitHub connection**.
+It shows the repo name, branch count, default branch, or a clear error.
+The token stays on the server and never reaches the page.
 Then open the pull request on GitHub and look at the diff.
 If a file changed after the draft was made, publish stops with `Conflict: the file changed after this draft was made`.
 That is the file-hash check at work.
@@ -609,6 +644,17 @@ Delete those two keys from the env file to keep the log quiet, or set real keys 
 
 The `pnpm check:infra --cdn` flag sends one real purge, which costs one purge from your plan.
 
+### 10.7 Saved drafts
+
+Studio keeps one draft for each page path.
+Press **Save** and the draft goes to `/api/visualengine/draft`.
+After a reload, Studio puts the draft back: text, drag positions, and bold or italic.
+Press **Discard** and Studio removes the draft and puts the page back as it was.
+Press **Publish** and Studio removes the draft after the publish succeeds.
+Bold and italic also go into the `.tsx` file when you toggle them.
+If the database is not ready, the server keeps the draft in memory and replies `"persisted": false`.
+Studio also keeps a copy in the browser, so the draft still comes back after a reload.
+
 ---
 
 ## 11. What is not done yet
@@ -621,7 +667,8 @@ The `pnpm check:infra --cdn` flag sends one real purge, which costs one purge fr
 - The GitHub branch and pull request path is **written and reachable**, but **no successful publish was seen**. The token in `apps/mvp-demo/.env` is answered with `Bad credentials` (HTTP 401), so GitHub refused every call. Part 10.5 shows the retry. The failure paths were seen: `Git is not configured` when the settings sat in the wrong `.env`, and a clean error when GitHub said no.
 - A real Cloudflare purge was never seen. The keys on this machine are invalid, so the reply was HTTP 404.
 - A text edit reprints the whole file with Babel. Spacing can shift (53 lines changed in a 199-line file). The change is correct, but the diff looks big.
-- A draft is written to Postgres only when the host is not localhost. On localhost the file is written straight to disk and no draft row is made.
+- Page drafts go to the `visualengine_page_drafts` table when Postgres is reachable and to memory otherwise. On localhost, code edits are also written straight to the local source file.
+- The saved-draft table `visualengine_page_drafts` was **not seen live in Postgres**. Postgres was down, so the browser test used the memory fallback and the browser copy. The API and the discard step were seen in a browser on 2026-12-22.
 - The admin dashboard (`apps/dashboard`) is a placeholder.
 
 ### 11.1 What is still outside the code

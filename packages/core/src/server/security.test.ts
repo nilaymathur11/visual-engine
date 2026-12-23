@@ -8,6 +8,9 @@ import {
   resolveSafePath,
   isSafeRepoPath,
   sanitizeText,
+  sanitizePullRequestTitle,
+  sanitizePullRequestNote,
+  sanitizeUrl,
   sanitizeClassName,
   sanitizeStyle,
   sanitizeDbValue,
@@ -77,6 +80,38 @@ describe("isSafeRepoPath", () => {
     expect(isSafeRepoPath("src\\App.tsx")).toBe(false);
     expect(isSafeRepoPath("src//App.tsx")).toBe(false);
     expect(isSafeRepoPath("src/App.exe")).toBe(false);
+  });
+});
+
+describe("sanitizeUrl", () => {
+  it("accepts http, https, mailto, site paths and anchors", () => {
+    expect(sanitizeUrl("https://example.com/a?b=1")).toEqual({
+      ok: true,
+      value: "https://example.com/a?b=1"
+    });
+    expect(sanitizeUrl("http://example.com").ok).toBe(true);
+    expect(sanitizeUrl("mailto:hi@example.com").ok).toBe(true);
+    expect(sanitizeUrl("/about").ok).toBe(true);
+    expect(sanitizeUrl("#top").ok).toBe(true);
+  });
+
+  it("refuses script and data links", () => {
+    expect(sanitizeUrl("javascript:alert(1)").ok).toBe(false);
+    expect(sanitizeUrl("JaVaScRiPt:alert(1)").ok).toBe(false);
+    expect(sanitizeUrl("data:text/html,<h1>x</h1>").ok).toBe(false);
+    expect(sanitizeUrl("vbscript:msgbox(1)").ok).toBe(false);
+  });
+
+  it("refuses unsafe shapes, spaces and long values", () => {
+    expect(sanitizeUrl("//evil.example/x").ok).toBe(false);
+    expect(sanitizeUrl("ftp://example.com/file").ok).toBe(false);
+    expect(sanitizeUrl("https://example.com/a b").ok).toBe(false);
+    expect(sanitizeUrl("https://example.com/a\u0000b").ok).toBe(false);
+    expect(sanitizeUrl("").ok).toBe(false);
+    expect(sanitizeUrl("   ").ok).toBe(false);
+    expect(sanitizeUrl("https://example.com/" + "a".repeat(2040)).ok).toBe(false);
+    expect(sanitizeUrl(42).ok).toBe(false);
+    expect(sanitizeUrl(null).ok).toBe(false);
   });
 });
 
@@ -286,5 +321,34 @@ describe("sha256", () => {
     expect(sha256("hello")).toHaveLength(64);
     expect(sha256("hello")).toBe(sha256("hello"));
     expect(sha256("hello")).not.toBe(sha256("hello "));
+  });
+});
+
+describe("pull request text checks", () => {
+  it("trims a title and allows the default when empty", () => {
+    expect(sanitizePullRequestTitle("  Update hero  ")).toEqual({ ok: true, value: "Update hero" });
+    expect(sanitizePullRequestTitle("")).toEqual({ ok: true, value: "" });
+    expect(sanitizePullRequestTitle(undefined)).toEqual({ ok: true, value: "" });
+    expect(sanitizePullRequestTitle(null)).toEqual({ ok: true, value: "" });
+  });
+
+  it("refuses a bad title", () => {
+    expect(sanitizePullRequestTitle(42).ok).toBe(false);
+    expect(sanitizePullRequestTitle("a".repeat(121)).ok).toBe(false);
+    expect(sanitizePullRequestTitle("two\nlines").ok).toBe(false);
+    expect(sanitizePullRequestTitle("bad\u0000title").ok).toBe(false);
+    expect(sanitizePullRequestTitle("five words only").ok).toBe(true);
+  });
+
+  it("keeps plain new lines in a note and refuses a long one", () => {
+    expect(sanitizePullRequestNote(" Line one\r\nLine two ")).toEqual({
+      ok: true,
+      value: "Line one\nLine two"
+    });
+    expect(sanitizePullRequestNote(undefined)).toEqual({ ok: true, value: "" });
+    expect(sanitizePullRequestNote(7).ok).toBe(false);
+    expect(sanitizePullRequestNote("n".repeat(501)).ok).toBe(false);
+    expect(sanitizePullRequestNote("bad\u0007note").ok).toBe(false);
+    expect(sanitizePullRequestNote("n".repeat(500)).ok).toBe(true);
   });
 });

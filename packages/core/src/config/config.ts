@@ -27,6 +27,8 @@ export interface VisualEngineConfig {
     tokenEnvVar?: string;
     /** Branch prefix used by each publish. */
     publishBranchPrefix?: string;
+    /** Branch prefix used by each revert. */
+    revertBranchPrefix?: string;
     /** Open a pull request after the commit. */
     createPullRequest?: boolean;
     /** Title used for the pull request. */

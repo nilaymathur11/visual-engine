@@ -99,10 +99,14 @@ export class RuntimeKagCompiler {
     // Keep track of created components to prevent duplicates
     const createdComponents = new Set<string>();
     const createdDbColumns = new Set<string>();
+    // A list can render the same source element many times. Keep one graph
+    // node per source element so keys stay unique in the tree and editor.
+    const seenVeIds = new Set<string>();
 
     elements.forEach((el) => {
       const veId = el.getAttribute("data-ve-id");
-      if (!veId) return;
+      if (!veId || seenVeIds.has(veId)) return;
+      seenVeIds.add(veId);
 
       const parsed = this.parseVeId(veId);
       if (!parsed) return;

@@ -3,9 +3,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { VisualEngineServerCore } from "./VisualEngineServerCore";
 
 /**
- * Creates Next.js App Router GET/POST route handlers backed by VisualEngineServerCore.
+ * Creates Next.js App Router route handlers backed by VisualEngineServerCore.
  * Place in `app/api/visualengine/[...slug]/route.ts`:
- *   export const { GET, POST } = createVisualEngineHandler();
+ *   export const { GET, POST, DELETE } = createVisualEngineHandler();
  */
 export function createVisualEngineHandler() {
   async function handle(req: Request): Promise<Response> {
@@ -86,5 +86,5 @@ export function createVisualEngineHandler() {
     });
   }
 
-  return { GET: handle, POST: handle };
+  return { GET: handle, POST: handle, DELETE: handle };
 }

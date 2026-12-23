@@ -1,11 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
+  AI_MODEL_ALLOWLIST,
   AiNotConfiguredError,
   AiUpstreamError,
   buildAiMessages,
   callAiModel,
+  getAiModelChoices,
   parseAiEdits,
-  readAiSettings
+  readAiSettings,
+  resolveAiSelection
 } from "./ai";
 
 describe("readAiSettings", () => {
@@ -52,6 +55,66 @@ describe("readAiSettings", () => {
     expect(gemini.provider).toBe("gemini");
     expect(gemini.baseUrl).toBe("https://generativelanguage.googleapis.com/v1beta/openai");
     expect(anthropic.model).toBe("claude-haiku-5-5");
+  });
+});
+
+describe("model allow-list", () => {
+  const env = { VISUALENGINE_AI_API_KEY: "sk-test", VISUALENGINE_AI_PROVIDER: "openai" };
+
+  it("lists only allowed providers and models", () => {
+    const choices = getAiModelChoices(env);
+    expect(choices.providers.map((p) => p.id)).toEqual(["openai", "anthropic", "gemini"]);
+    for (const provider of choices.providers) {
+      expect(provider.models).toEqual(AI_MODEL_ALLOWLIST[provider.id as keyof typeof AI_MODEL_ALLOWLIST]);
+    }
+    expect(choices.defaultProvider).toBe("openai");
+    expect(choices.defaultModel).toBe("gpt-4.1-mini");
+  });
+
+  it("accepts an allowed provider and model", () => {
+    expect(resolveAiSelection("anthropic", "claude-haiku-5-5", env)).toEqual({
+      ok: true,
+      provider: "anthropic",
+      model: "claude-haiku-5-5"
+    });
+    expect(resolveAiSelection(undefined, undefined, env)).toEqual({
+      ok: true,
+      provider: "openai",
+      model: "gpt-4.1-mini"
+    });
+    expect(resolveAiSelection("gemini", undefined, env)).toEqual({
+      ok: true,
+      provider: "gemini",
+      model: "gemini-3.5-flash-lite"
+    });
+  });
+
+  it("refuses a provider that is not in the allow-list", () => {
+    const result = resolveAiSelection("unknown-provider", undefined, env);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("not allowed");
+  });
+
+  it("refuses a model that is not allowed for the provider", () => {
+    const wrongProviderModel = resolveAiSelection("openai", "claude-haiku-5-5", env);
+    expect(wrongProviderModel.ok).toBe(false);
+    expect(wrongProviderModel.error).toContain("not allowed");
+    const invented = resolveAiSelection("openai", "gpt-99-ultra", env);
+    expect(invented.ok).toBe(false);
+    expect(invented.error).toContain("not allowed");
+  });
+
+  it("keeps a custom configured model only for the configured provider", () => {
+    const customEnv = {
+      VISUALENGINE_AI_API_KEY: "sk-test",
+      VISUALENGINE_AI_PROVIDER: "openai",
+      VISUALENGINE_AI_MODEL: "my-local-model"
+    };
+    expect(resolveAiSelection("openai", "my-local-model", customEnv).ok).toBe(true);
+    expect(resolveAiSelection("anthropic", "my-local-model", customEnv).ok).toBe(false);
+    const choices = getAiModelChoices(customEnv);
+    expect(choices.providers.find((p) => p.id === "openai")?.models).toContain("my-local-model");
+    expect(choices.providers.find((p) => p.id === "anthropic")?.models).not.toContain("my-local-model");
   });
 });
 

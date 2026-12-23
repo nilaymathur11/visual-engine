@@ -12,6 +12,7 @@ type TabType =
   | "akg"
   | "binding"
   | "editing"
+  | "studio"
   | "selection"
   | "sharding"
   | "caching"
@@ -103,7 +104,7 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
               overflowX: "auto",
               marginBottom: "20px"
             }}>
-              {`pnpm add visual-engine`}
+              {`pnpm add @visualengine/studio`}
             </pre>
 
             <h3 style={{ fontSize: "14px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
@@ -125,12 +126,12 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
             }}>
 {`import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { visualEnginePlugin } from "visual-engine/config";
+import { vitePlugin } from "@visualengine/studio/config";
 
 export default defineConfig({
   plugins: [
     react(),
-    visualEnginePlugin() // Injects data-ve-id tags
+    vitePlugin() // Injects data-ve-id tags
   ]
 });`}
             </pre>
@@ -150,11 +151,11 @@ export default defineConfig({
               marginBottom: "20px"
             }}>
 {`// src/main.tsx
-import { bootstrapVisualEngine } from "visual-engine";
+import { bootstrapVisualEngine } from "@visualengine/studio";
 bootstrapVisualEngine(); // Initialized before react renders
 
 // src/App.tsx
-import { VisualEngine } from "visual-engine";
+import { VisualEngine } from "@visualengine/studio";
 
 export default function App() {
   return (
@@ -433,6 +434,87 @@ edges.push({
           </div>
         );
 
+      case "studio":
+        return (
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px" }}>
+              <span style={{ fontSize: "20px" }}>✨</span>
+              <h2 style={{ fontSize: "22px", fontWeight: 800, color: "#ffffff", margin: 0 }}>
+                Studio Guide
+              </h2>
+            </div>
+            <p style={{ fontSize: "14px", color: "#94a3b8", marginBottom: "16px" }}>
+              What you can do in the VisualEngine Studio after setup. All writes are checked on the server.
+            </p>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              Drafts, history and comments
+            </h3>
+            <ul style={{ paddingLeft: "20px", color: "#cbd5e1", fontSize: "12.5px", lineHeight: 1.6, marginBottom: "16px" }}>
+              <li style={{ marginBottom: "6px" }}><strong>Drafts:</strong> Your changes save to the server for this page path. If Postgres is offline, the server keeps them in memory and the browser keeps a copy.</li>
+              <li style={{ marginBottom: "6px" }}><strong>History:</strong> The History panel lists undo steps and can undo back to an earlier change.</li>
+              <li style={{ marginBottom: "6px" }}><strong>Name and comments:</strong> Settings has a Your name box. You can add short comments to a selected element, and the comments go into the pull request text.</li>
+              <li style={{ marginBottom: "6px" }}><strong>Locks:</strong> Admins and Owners can lock an element, a file path or a database column. Save and publish refuse changes to a locked target.</li>
+              <li style={{ marginBottom: "6px" }}><strong>Tree search:</strong> The tree box filters by tag, text or id.</li>
+            </ul>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              Editing tools
+            </h3>
+            <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "16px" }}>
+              Change image URLs, link URLs and colors from the Inspector. URLs allow only http, https, mailto, /path and #anchor. Double-click text to edit it inline. Drag to move elements.
+            </p>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              AI help
+            </h3>
+            <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "16px" }}>
+              The AI preview panel shows each change first. Accept or reject one row at a time. The Ask tab answers a question without editing. Undo last prompt removes every change from one prompt. Settings picks an allowed provider and model. The AI key stays on the server.
+            </p>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              Publish and revert
+            </h3>
+            <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "16px" }}>
+              Publish opens a dialog with the target branch list, PR title, PR note, your name and a change list. It commits only to a new branch and opens a pull request. After a good publish, the top bar shows the PR link and a Revert PR button. Revert creates a new branch from the PR base branch, puts the old files back and opens a revert PR. It stops if the file changed again, or if the PR is already merged or closed.
+            </p>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              Setup wizard, prompt and tour
+            </h3>
+            <p style={{ fontSize: "13px", color: "#cbd5e1", marginBottom: "16px" }}>
+              The top bar Setup button opens a 3-step wizard for the repository URL, GitHub token, AI provider and AI key. On localhost it writes those values to .env; on a deployed host it shows values to copy. The prompt and logs never show secrets. Settings and the wizard also have a Copy setup prompt button for another AI tool. A first edit-mode load shows a 4-step tour; Skip, Done or Escape closes it.
+            </p>
+
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#ffffff", marginBottom: "8px" }}>
+              Server routes
+            </h3>
+            <pre style={{
+              backgroundColor: "#09090b",
+              padding: "12px",
+              borderRadius: "6px",
+              border: "1px solid #27272a",
+              fontFamily: "var(--font-mono), monospace",
+              fontSize: "11px",
+              color: "#e2e8f0",
+              overflowX: "auto"
+            }}>
+{`POST /api/visualengine/auth
+GET  /api/visualengine/config
+GET  /api/visualengine/draft?page=/
+POST /api/visualengine/draft
+POST /api/visualengine/save
+POST /api/visualengine/mutate-code
+POST /api/visualengine/publish
+POST /api/visualengine/revert
+GET  /api/visualengine/ai/models
+POST /api/visualengine/ai
+POST /api/visualengine/github-check
+POST /api/visualengine/setup`}
+            </pre>
+          </div>
+        );
+
       case "selection":
         return (
           <div>
@@ -667,9 +749,9 @@ if (!expectedKey || secretKey !== expectedKey) {
       <div
         className="glass-panel"
         style={{
-          width: "960px",
-          height: "640px",
-          padding: "24px",
+          width: "min(960px, calc(100vw - 24px))",
+          height: "min(640px, calc(100vh - 24px))",
+          padding: "clamp(12px, 2vw, 24px)",
           display: "flex",
           flexDirection: "column",
           color: "#fafafa",
@@ -729,16 +811,17 @@ if (!expectedKey || secretKey !== expectedKey) {
         </div>
 
         {/* Modal Body: Left Sidebar + Right Panel */}
-        <div style={{ display: "flex", flex: 1, overflow: "hidden", gap: "24px" }}>
+        <div style={{ display: "flex", flex: 1, overflow: "hidden", gap: "clamp(10px, 2vw, 24px)", minHeight: 0 }}>
           {/* Tabs Side Navigation */}
           <div
             style={{
-              width: "220px",
+              width: "clamp(112px, 23vw, 220px)",
+              flexShrink: 0,
               display: "flex",
               flexDirection: "column",
               gap: "4px",
               borderRight: "1px solid #27272a",
-              paddingRight: "16px",
+              paddingRight: "clamp(8px, 1.5vw, 16px)",
               overflowY: "auto"
             }}
           >
@@ -754,6 +837,12 @@ if (!expectedKey || secretKey !== expectedKey) {
               style={tabButtonStyle(activeTab === "install")}
             >
               📦 Installation & Setup
+            </button>
+            <button
+              onClick={() => setActiveTab("studio")}
+              style={tabButtonStyle(activeTab === "studio")}
+            >
+              ✨ Studio Guide
             </button>
 
             <div style={{ fontSize: "10px", fontWeight: 700, color: "#64748b", padding: "16px 12px 4px 12px", letterSpacing: "0.05em" }}>CORE ARCHITECTURE</div>
@@ -815,7 +904,9 @@ if (!expectedKey || secretKey !== expectedKey) {
           <div
             style={{
               flex: 1,
+              minWidth: 0,
               overflowY: "auto",
+              overflowX: "hidden",
               paddingRight: "8px",
               fontSize: "13px",
               color: "#cbd5e1",

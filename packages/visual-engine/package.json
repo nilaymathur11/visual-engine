@@ -1,6 +1,6 @@
 {
   "name": "@visualengine/studio",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "AI-first agentic coding directly on your live React & Next.js website — click any element, edit with AI or inline, and publish a GitHub PR.",
   "license": "MIT",
   "type": "module",
@@ -38,6 +38,7 @@
       "import": "./dist/config.js",
       "require": "./dist/config.cjs"
     },
+    "./next-loader": "./dist/next-loader.cjs",
     "./styles.css": "./dist/styles.css",
     "./package.json": "./package.json"
   },

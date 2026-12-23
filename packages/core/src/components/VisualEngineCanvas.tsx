@@ -38,6 +38,8 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     setIsAiLoading,
     aiPrompt,
     setAiPrompt,
+    aiMode,
+    openAiPreview,
     setIsLexicalEdit,
     editorHeight,
     focusedOldValue,
@@ -49,7 +51,11 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     setShowAiPopup,
     setAiPopupPosition,
     canvasViewport,
-    runAiPrompt
+    runAiPrompt,
+    lockedIds,
+    isElementLocked,
+    showLockHint,
+    draftComments
   } = useVisualEngine();
 
   const { isMobile, isNarrow } = useViewport();
@@ -124,12 +130,18 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
 
   // Dynamic KAG Compiling Hook
   useEffect(() => {
-    if (canvasRef.current) {
-      const { nodes, edges } = RuntimeKagCompiler.compileFromDom(canvasRef.current);
-      setGraphNodes(nodes);
-      setGraphEdges(edges);
-    }
-  }, [draftDb, draftOffsets, canvasRef, setGraphNodes, setGraphEdges]);
+    if (!canvasRef.current) return;
+    const root = canvasRef.current;
+    // Mirror the page-draft locks onto the DOM so the compiler marks nodes locked.
+    root.querySelectorAll("[data-ve-id]").forEach((node) => {
+      const id = node.getAttribute("data-ve-id") || "";
+      if (id && isElementLocked(id)) node.setAttribute("data-ve-locked", "true");
+      else node.removeAttribute("data-ve-locked");
+    });
+    const { nodes, edges } = RuntimeKagCompiler.compileFromDom(root);
+    setGraphNodes(nodes);
+    setGraphEdges(edges);
+  }, [draftDb, draftOffsets, lockedIds, canvasRef, setGraphNodes, setGraphEdges]);
 
   // Helper: Get bounding rect of target element relative to canvas container (taking scroll into account)
   const getRelativeRect = (el: HTMLElement) => {
@@ -157,6 +169,71 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
   const [selectedRects, setSelectedRects] = useState<
     Array<{ left: number; top: number; width: number; height: number; id: string; name: string }>
   >([]);
+  const [commentMarkers, setCommentMarkers] = useState<
+    Array<{
+      id: string;
+      veId: string;
+      left: number;
+      top: number;
+      count: number;
+      title: string;
+    }>
+  >([]);
+
+  // Small badges on elements that have draft comments.
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    const container = canvasRef.current;
+    const update = () => {
+      const byId = new Map<string, { count: number; texts: string[] }>();
+      for (const comment of draftComments || []) {
+        if (!comment || !comment.veId) continue;
+        const current = byId.get(comment.veId) || { count: 0, texts: [] };
+        current.count += 1;
+        current.texts.push(comment.text);
+        byId.set(comment.veId, current);
+      }
+      const markers: Array<{
+        id: string;
+        veId: string;
+        left: number;
+        top: number;
+        count: number;
+        title: string;
+      }> = [];
+      if (byId.size === 0) {
+        setCommentMarkers(markers);
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      byId.forEach((info, veId) => {
+        let el: HTMLElement | null = null;
+        try {
+          el = container.querySelector(
+            `[data-ve-id="${CSS.escape(veId)}"]`
+          ) as HTMLElement | null;
+        } catch {}
+        if (!el) return;
+        const elRect = el.getBoundingClientRect();
+        markers.push({
+          id: veId,
+          veId,
+          left: elRect.left - containerRect.left + container.scrollLeft + elRect.width - 10,
+          top: elRect.top - containerRect.top + container.scrollTop + 2,
+          count: info.count,
+          title: info.texts.join("\n")
+        });
+      });
+      setCommentMarkers(markers);
+    };
+    update();
+    container.addEventListener("scroll", update, { passive: true } as any);
+    window.addEventListener("resize", update);
+    return () => {
+      container.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [draftComments, draftOffsets, draftStyles, graphNodes, selectedRole, mode, lockedIds]);
 
   // Local Drag State
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
@@ -169,6 +246,12 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     e.stopPropagation();
 
     const targetNode = graphNodes.find((n) => n.properties.veId === id || n.id === id);
+    const dragLockId = targetNode?.properties?.veId || id;
+    if (isElementLocked(id) || (dragLockId && isElementLocked(dragLockId))) {
+      addLog("error", `[Lock] Drag blocked: ${dragLockId} is locked.`);
+      showLockHint();
+      return;
+    }
     if (targetNode) {
       const guardrailResult = VisualEngineGuardrails.validateMutation(
         targetNode,
@@ -264,18 +347,29 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     };
   }, [activeDragId, dragStartMouse, dragStartOffset, setDraftOffsets, pushHistoryCommand, addLog]);
 
+  // Elements that currently have a drag offset applied by this studio.
+  const appliedOffsetsRef = React.useRef<Set<string>>(new Set());
+
   // Effect to apply draftOffsets to target elements
   useEffect(() => {
+    const clearOffset = (veId: string) => {
+      const el = canvasRef.current?.querySelector(`[data-ve-id="${veId}"]`) as HTMLElement | null;
+      if (el) {
+        el.style.transform = "";
+        el.style.position = "";
+      }
+      appliedOffsetsRef.current.delete(veId);
+    };
+
     if (mode === "preview") {
       // Clear offsets in preview mode
-      Object.keys(draftOffsets).forEach((veId) => {
-        const el = canvasRef.current?.querySelector(`[data-ve-id="${veId}"]`) as HTMLElement | null;
-        if (el) {
-          el.style.transform = "";
-          el.style.position = "";
-        }
-      });
+      [...appliedOffsetsRef.current, ...Object.keys(draftOffsets)].forEach(clearOffset);
       return;
+    }
+
+    // Clear offsets that were removed (for example after Discard).
+    for (const veId of Array.from(appliedOffsetsRef.current)) {
+      if (!draftOffsets[veId]) clearOffset(veId);
     }
 
     Object.entries(draftOffsets).forEach(([veId, offset]) => {
@@ -289,11 +383,12 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         ) {
           el.style.position = "relative";
         }
+        appliedOffsetsRef.current.add(veId);
       }
     });
   }, [draftOffsets, mode]);
 
-  // Effect to apply draft bold / italic formatting to target elements
+  // Effect to apply draft bold, italic and color changes to target elements
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -323,8 +418,29 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
         }
         el.style[cssProp] = on ? cssValue : offValue;
       };
+      const applyColor = (
+        key: "color" | "backgroundColor",
+        cssProp: "color" | "backgroundColor",
+        dataKey: "veOrigColor" | "veOrigBg"
+      ) => {
+        const value = entry ? entry[key] : undefined;
+        const hadOriginal = el.dataset[dataKey] !== undefined;
+        if (mode === "preview" || value === undefined) {
+          if (hadOriginal) {
+            (el.style as any)[cssProp] = el.dataset[dataKey] || "";
+            delete el.dataset[dataKey];
+          }
+          return;
+        }
+        if (!hadOriginal) {
+          el.dataset[dataKey] = (el.style as any)[cssProp] || "";
+        }
+        (el.style as any)[cssProp] = value;
+      };
       apply("bold", "fontWeight", "bold", "normal", "veOrigFw");
       apply("italic", "fontStyle", "italic", "normal", "veOrigFs");
+      applyColor("color", "color", "veOrigColor");
+      applyColor("backgroundColor", "backgroundColor", "veOrigBg");
     });
   }, [draftStyles, mode, graphNodes]);
 
@@ -509,8 +625,16 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
           setMarqueeRect(null);
         }
       } else {
-        // Click selection
+        // Click selection. A mouseup outside the window can target window,
+        // which has no getAttribute method.
         let targetEl = e.target as HTMLElement | null;
+        if (!targetEl || typeof (targetEl as any).getAttribute !== "function") {
+          setIntersectedNodes([]);
+          setSelectedNodeId(null);
+          setShowAiPopup(false);
+          setMarqueeRect(null);
+          return;
+        }
         let clickedVeId: string | null = null;
         while (targetEl && targetEl !== container) {
           const id = targetEl.getAttribute("data-ve-id");
@@ -594,6 +718,13 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       const targetNode = graphNodes.find((n) => n.properties.veId === veId || n.id === veId);
       if (!targetNode) return;
 
+      const editLockId = targetNode.properties.veId || veId || "";
+      if ((editLockId && isElementLocked(editLockId)) || (veId && isElementLocked(veId))) {
+        addLog("error", "Double-click edit blocked: element is locked.");
+        showLockHint();
+        return;
+      }
+
       const guardrailResult = VisualEngineGuardrails.validateMutation(
         targetNode,
         graphNodes,
@@ -628,7 +759,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
             `Are you sure you want to save value "${newValue}"?`,
             () => {
               setSelectedNodeId(targetNode.id);
-              const success = executeDbMutation(dbTable, dbColumn, newValue);
+              const success = executeDbMutation(dbTable, dbColumn, newValue, true);
               if (!success) {
                 editableEl.innerText = originalValue;
               } else {
@@ -694,7 +825,9 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     executeDbMutation,
     pushHistoryCommand,
     triggerConfirm,
-    addLog
+    addLog,
+    isElementLocked,
+    showLockHint
   ]);
 
   // Hook for portal redirection to trap Radix, Sonner, and Toast dialogs inside the canvas stage
@@ -798,10 +931,11 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
     };
   }, [mode]);
 
-  const executeSelectionAiPrompt = async () => {
+  const executeSelectionAiPrompt = async (modeOverride?: "edit" | "ask") => {
+    const mode = modeOverride || aiMode || "edit";
     if (!aiPrompt.trim() || isAiLoading) return;
     setIsAiLoading(true);
-    addLog("info", `[AI] Sending ${intersectedNodes.length} selected element(s) to the model.`);
+    addLog("info", `[AI] Sending ${intersectedNodes.length} selected element(s) to the model (${mode}).`);
 
     // Only the selected elements leave the browser. No file paths, no other pages.
     const targets = intersectedNodes
@@ -839,113 +973,63 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
       })
       .filter((t): t is NonNullable<typeof t> => !!t && !!t.veId);
 
+    if (mode === "edit") {
+      const locks = Object.values(lockedIds || {});
+      const hasLockedTarget =
+        targets.some((target) => isElementLocked(target.veId)) ||
+        targets.some(
+          (target) =>
+            target.dbTable &&
+            target.dbColumn &&
+            locks.some(
+              (lock) => lock.dbTable === target.dbTable && lock.dbColumn === target.dbColumn
+            )
+        );
+      if (hasLockedTarget) {
+        addLog("error", "[Lock] AI edit blocked: selected element is locked.");
+        showLockHint();
+        setIsAiLoading(false);
+        return;
+      }
+    }
+
+    const pageSummary =
+      mode === "ask"
+        ? `Path: ${typeof window !== "undefined" ? window.location.pathname : "/"}; Title: ${
+            typeof document !== "undefined" ? document.title : ""
+          }; Elements: ${graphNodes.length}`.slice(0, 500)
+        : undefined;
+
     try {
-      const result = await runAiPrompt(aiPrompt, targets);
+      const result = await runAiPrompt(aiPrompt, targets, { action: mode, pageSummary });
 
       if (!result.success) {
         addLog("error", `[AI] ${result.error}`);
         return;
       }
+
+      if (mode === "ask") {
+        if (result.answer) {
+          addLog(
+            "success",
+            `[AI] Answer received from ${result.provider || "AI"} ${result.model || ""}.`.trim()
+          );
+        }
+        setAiPrompt("");
+        return;
+      }
+
       if (!result.edits || result.edits.length === 0) {
         addLog("warn", `[AI] No change made. ${result.message || ""}`.trim());
         return;
       }
 
-      let applied = 0;
-      for (const edit of result.edits) {
-        const node = graphNodes.find(
-          (n) => n.properties.veId === edit.veId || n.id === edit.veId
-        );
-        const veId = node?.properties.veId || edit.veId;
-        const filePath = node?.properties.filePath || (veId ? veId.split(":")[0] : undefined);
-
-        // A value that lives in the database goes to the database.
-        if (edit.dbTable && edit.dbColumn) {
-          const oldValue =
-            draftDb?.[edit.dbTable]?.[edit.dbColumn] ?? node?.properties.textContent ?? "";
-          const ok = executeDbMutation(edit.dbTable, edit.dbColumn, edit.dbValue, true);
-          if (ok) {
-            pushHistoryCommand({
-              id: Math.random().toString(36).substr(2, 9),
-              type: "PROP_UPDATE",
-              targetVeId: veId,
-              payload: {
-                field: edit.dbColumn,
-                oldValue,
-                newValue: edit.dbValue,
-                table: edit.dbTable
-              }
-            });
-            applied += 1;
-          }
-          continue;
-        }
-
-        if (!filePath || !veId) continue;
-        const domEl = document.querySelector(
-          `[data-ve-id="${CSS.escape(veId)}"]`
-        ) as HTMLElement | null;
-        const oldText =
-          domEl && domEl.children.length === 0
-            ? domEl.innerText
-            : (node?.properties.textContent ?? "");
-        const oldClassName = domEl?.getAttribute("class") ?? undefined;
-        const ok = await mutateCode(filePath, veId, {
-          text: edit.text,
-          oldText,
-          className: edit.className,
-          style: edit.style
-        });
-        if (ok) {
-          if (domEl) {
-            if (edit.text !== undefined && domEl.children.length === 0) {
-              domEl.innerText = edit.text;
-            }
-            if (edit.className !== undefined) {
-              domEl.className = edit.className;
-            }
-            if (edit.style && typeof edit.style === "object") {
-              Object.assign(domEl.style, edit.style);
-            }
-          }
-          if (edit.text !== undefined) {
-            pushHistoryCommand({
-              id: Math.random().toString(36).substr(2, 9),
-              type: "CODE_MUTATION",
-              targetVeId: veId,
-              payload: {
-                field: "text",
-                oldValue: oldText,
-                newValue: edit.text,
-                filePath
-              }
-            });
-          } else if (edit.className !== undefined) {
-            pushHistoryCommand({
-              id: Math.random().toString(36).substr(2, 9),
-              type: "CODE_MUTATION",
-              targetVeId: veId,
-              payload: {
-                field: "className",
-                oldValue: oldClassName,
-                newValue: edit.className,
-                filePath
-              }
-            });
-          }
-          applied += 1;
-        }
-      }
-
-      if (applied > 0) {
-        addLog("success", `[AI] ${applied} change(s) applied. ${result.message || ""}`.trim());
-        setAiPrompt("");
-        setShowAiPopup(false);
-        setIntersectedNodes([]);
-        setMarqueeRect(null);
-      } else {
-        addLog("error", "[AI] The model answered, but no change matched this selection.");
-      }
+      // Show the edits first. Only accepted rows change the page or a file.
+      openAiPreview(result.message || "", result.edits);
+      setAiPrompt("");
+      setShowAiPopup(false);
+      setIntersectedNodes([]);
+      setMarqueeRect(null);
     } finally {
       setIsAiLoading(false);
     }
@@ -1076,7 +1160,7 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                 minHeight: 0
               }}
             >
-              <SelectionOverlay
+                            <SelectionOverlay
                 hoveredRect={hoveredRect}
                 selectedRects={selectedRects}
                 isDraggingMarquee={isDraggingMarquee}
@@ -1085,7 +1169,47 @@ export function VisualEngineCanvas({ children }: VisualEngineCanvasProps) {
                 canvasRef={canvasRef}
                 handleDragStart={handleDragStart}
               />
- 
+
+              {mode === "edit" &&
+                commentMarkers.map((marker) => (
+                  <div
+                    key={marker.id}
+                    data-testid="comment-marker"
+                    data-comment-target={marker.veId}
+                    data-comment-count={marker.count}
+                    title={marker.title}
+                    className="ve-comment-marker"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedNodeId(marker.veId);
+                      addLog(
+                        "info",
+                        `Selected element with ${marker.count} comment(s): ${marker.veId}`
+                      );
+                    }}
+                    style={{
+                      position: "absolute",
+                      left: `${marker.left}px`,
+                      top: `${marker.top}px`,
+                      zIndex: 99998,
+                      backgroundColor: "#f59e0b",
+                      color: "#18181b",
+                      border: "1px solid #fbbf24",
+                      borderRadius: "10px",
+                      padding: "1px 6px",
+                      fontSize: "10px",
+                      fontWeight: 700,
+                      lineHeight: "16px",
+                      pointerEvents: "auto",
+                      cursor: "pointer",
+                      userSelect: "none",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.4)"
+                    }}
+                  >
+                    💬 {marker.count}
+                  </div>
+                ))}
+
               <AIPopup executeSelectionAiPrompt={executeSelectionAiPrompt} />
  
               <div
