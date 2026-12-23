@@ -33,7 +33,7 @@
     "@visualengine/types": "workspace:*",
     "ioredis": "^5.11.1",
     "lucide-react": "^1.21.0",
-    "pg": "^8.22.0"
+    "pg": "^8.23.1"
   },
   "peerDependencies": {
     "react": "^19.2.7",
@@ -42,7 +42,7 @@
   "devDependencies": {
     "@types/babel__generator": "^7.6.8",
     "@types/babel__traverse": "^7.20.6",
-    "@types/pg": "^8.20.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@visualengine/eslint-config": "workspace:*",
