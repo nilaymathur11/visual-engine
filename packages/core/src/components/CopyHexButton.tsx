@@ -2,55 +2,84 @@
 
 import * as React from "react";
 
+export async function copyTextToClipboard(hex: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(hex);
+      return true;
+    } catch {
+      // Fall through to legacy execCommand fallback when Clipboard API rejects
+    }
+  }
+
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  const input = document.createElement("input");
+  input.value = hex;
+  input.style.position = "absolute";
+  input.style.left = "-9999px";
+  document.body.appendChild(input);
+  input.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    document.body.removeChild(input);
+  }
+}
+
+export function createCopyResetController(onReset: () => void, delayMs = 1500) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const clear = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const schedule = () => {
+    clear();
+    timer = setTimeout(() => {
+      timer = null;
+      onReset();
+    }, delayMs);
+  };
+
+  return {
+    schedule,
+    clear,
+    hasActiveTimer: () => timer !== null,
+  };
+}
+
 /**
  * A small button that displays a hex colour string and copies it to the clipboard
- * when clicked. Shows a temporary "Copied" label for 1.5 s.
+ * when clicked. Shows a temporary "Copied" label for 1.5 s.
  */
 export const CopyHexButton: React.FC<{ hex: string }> = ({ hex }) => {
   const [copied, setCopied] = React.useState(false);
-  const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  const controllerRef = React.useRef<ReturnType<typeof createCopyResetController> | null>(null);
 
-  const reset = React.useCallback(() => {
-    setCopied(false);
-    timeoutRef.current = null;
-  }, []);
+  if (controllerRef.current === null) {
+    controllerRef.current = createCopyResetController(() => setCopied(false), 1500);
+  }
 
   React.useEffect(() => {
+    const controller = controllerRef.current;
     return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      controller?.clear();
     };
   }, []);
 
   const handleCopy = async () => {
-    // Prefer the modern Clipboard API
-    if (navigator?.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(hex);
-        setCopied(true);
-        timeoutRef.current = setTimeout(reset, 1500);
-        return;
-      } catch (_) {
-        // fall‑through to legacy method
-      }
-    }
-
-    // Legacy fallback using a hidden input element
-    const input = document.createElement("input");
-    input.value = hex;
-    input.style.position = "absolute";
-    input.style.left = "-9999px";
-    document.body.appendChild(input);
-    input.select();
-    try {
-      const successful = document.execCommand("copy");
-      if (successful) {
-        setCopied(true);
-        timeoutRef.current = setTimeout(reset, 1500);
-      }
-    } catch (_) {
-      // silently ignore copy failures
-    } finally {
-      document.body.removeChild(input);
+    const ok = await copyTextToClipboard(hex);
+    if (ok) {
+      setCopied(true);
+      controllerRef.current?.schedule();
     }
   };
 
