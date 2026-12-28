@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import { useViewport } from "../hooks/useViewport";
 import {
@@ -12,6 +12,7 @@ import {
   Sun,
   Moon,
   BookOpen,
+  Keyboard,
   Monitor,
   Tablet,
   Smartphone,
@@ -34,6 +35,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "./ui/dropdown-menu";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 
 interface TopBarProps {
   onOpenDocs?: () => void;
@@ -94,6 +96,8 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
   } = useVisualEngine();
 
   const { isMobile, isNarrow } = useViewport();
+  const shortcutsDialog = useRef<HTMLDialogElement>(null);
+  const shortcutsSelected = useRef(false);
   const prNumber = lastPullRequest?.url?.match(/\/pull\/(\d+)/)?.[1];
 
   // Dark/Light Mode state
@@ -465,7 +469,15 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
               <MoreHorizontal size={15} />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={() => {
+              if (!shortcutsSelected.current) return;
+              shortcutsSelected.current = false;
+              // Let Radix restore focus to More actions before the dialog records its opener.
+              queueMicrotask(() => shortcutsDialog.current?.showModal());
+            }}
+          >
             {mode === "edit" && (
               <>
                 <DropdownMenuLabel>Canvas</DropdownMenuLabel>
@@ -528,6 +540,17 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
               {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
               {theme === "dark" ? "Light theme" : "Dark theme"}
             </DropdownMenuItem>
+            <DropdownMenuItem
+              aria-haspopup="dialog"
+              aria-keyshortcuts="?"
+              onSelect={() => {
+                shortcutsSelected.current = true;
+              }}
+            >
+              <Keyboard size={13} />
+              Shortcuts
+              <kbd aria-hidden="true" style={{ marginLeft: "auto" }}>?</kbd>
+            </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <a
                 data-testid="topbar-docs-link"
@@ -547,6 +570,7 @@ export function TopBar({ onOpenDocs }: TopBarProps) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <ShortcutsDialog dialogRef={shortcutsDialog} />
 
         {mode === "edit" && (
           <button

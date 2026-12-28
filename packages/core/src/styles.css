@@ -554,6 +554,61 @@
   cursor: not-allowed;
 }
 
+.ve-shortcuts {
+  box-sizing: border-box;
+  width: min(420px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 16px;
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  border-radius: 12px;
+  color: hsl(var(--text-main, 0 0% 98%));
+  background: hsl(var(--bg-card, 240 10% 7%));
+  font: 13px/1.4 Inter, system-ui, sans-serif;
+}
+
+.ve-shortcuts::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.ve-shortcuts-heading,
+.ve-shortcuts dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ve-shortcuts h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ve-shortcuts dl {
+  margin: 12px 0 0;
+}
+
+.ve-shortcuts dl > div {
+  flex-wrap: wrap;
+  padding: 9px 0;
+  border-top: 1px solid hsl(var(--border, 240 5% 18%));
+}
+
+.ve-shortcuts dd {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  margin: 0 0 0 auto;
+}
+
+.ve-shortcuts kbd {
+  padding: 2px 6px;
+  border: 1px solid hsl(var(--border, 240 5% 18%));
+  border-radius: 4px;
+  background: hsl(var(--bg-panel, 240 10% 10%));
+  font-size: 12px;
+}
+
 .ve-topbar-publish {
   display: inline-flex;
   align-items: center;

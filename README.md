@@ -207,6 +207,7 @@ Located in [packages/sdk-runtime](packages/sdk-runtime). A lightweight, plug-and
 Located in [apps/mvp-demo](apps/mvp-demo). An interactive playground demonstrating runtime graph integration, guardrail validations, and advanced visual editing features:
 
 - **Preview vs. Visual Edit Mode Switch**: A segmented control in the header lets developers toggle standard webpage behavior vs. interactive visual edit tools.
+- **Keyboard shortcuts** are available under **More actions → Shortcuts** or by pressing `?` outside an editable field. Press `Escape` to close the list.
 - **Drag Rectangular Selection Marquee**: Mouse dragging draws a cyan dashed marquee over the canvas. On mouse release, intersection math (calculated via `getBoundingClientRect`) identifies all overlapping AKG elements.
 - **Floating AI Agent Context Popup**: Positions a glassmorphic prompting menu near the selection coordinates. Prompts are submitted to the AI with a token-saving bounded-context payload of only the selected elements.
 - **Double-Click Inline Editing**: Double-clicking standard text nodes tagged with database binding metadata turns them `contentEditable` dynamically, committing database updates on blur/enter with confirmation modals.
