@@ -6,6 +6,19 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 
 ---
 
+## Finding a First Issue
+
+New contributors can pick up beginner-friendly tasks labeled `good first issue`:
+https://github.com/nilaymathur11/visual-engine/labels/good%20first%20issue
+
+To verify your environment, run the core package tests:
+
+```bash
+pnpm --filter @visualengine/core test
+```
+
+---
+
 ## Development Setup
 
 ### Prerequisites
