@@ -1,4 +1,5 @@
 import React from "react";
+import { CopyHexButton } from "./CopyHexButton";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import { Sparkles, Globe, X, Pencil, Undo2, Redo2, ArrowLeft, Save, AlertTriangle } from "lucide-react";
 
@@ -935,9 +936,7 @@ export function AIPopup({ executeSelectionAiPrompt }: AIPopupProps) {
                       cursor: "pointer"
                     }}
                   />
-                  <span style={{ fontSize: "11px", fontFamily: "monospace", color: "#71717a" }}>
-                    {textColor}
-                  </span>
+                  <CopyHexButton hex={textColor} />
                 </label>
               </div>
             );
