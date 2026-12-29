@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* The standalone demo supplies the palette that Studio inherits from its host. */
+.ve-studio-root {
+  --primary: 263 70% 50%;
+  --accent-green: 142 70% 45%;
+  --accent-red: 0 84% 60%;
+  color: hsl(var(--text-main));
+}
+
+:root:not(.light) .ve-studio-root {
+  --bg-panel: 240 10% 10%;
+  --border: 240 5% 18%;
+  --text-main: 0 0% 98%;
+  --text-muted: 240 5% 65%;
+  --accent-cyan: 180 100% 50%;
+}
