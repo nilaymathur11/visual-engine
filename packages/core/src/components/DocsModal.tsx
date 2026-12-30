@@ -452,7 +452,7 @@ edges.push({
             </h3>
             <ul style={{ paddingLeft: "20px", color: "#cbd5e1", fontSize: "12.5px", lineHeight: 1.6, marginBottom: "16px" }}>
               <li style={{ marginBottom: "6px" }}><strong>Drafts:</strong> Your changes save to the server for this page path. If Postgres is offline, the server keeps them in memory and the browser keeps a copy.</li>
-              <li style={{ marginBottom: "6px" }}><strong>History:</strong> The History panel lists undo steps and can undo back to an earlier change.</li>
+              <li style={{ marginBottom: "6px" }}><strong>History:</strong> Filter by change type or search for an element ID, field or value. Choosing a change undoes it and all newer changes, even those hidden by the filter.</li>
               <li style={{ marginBottom: "6px" }}><strong>Name and comments:</strong> Settings has a Your name box. You can add short comments to a selected element, and the comments go into the pull request text.</li>
               <li style={{ marginBottom: "6px" }}><strong>Locks:</strong> Admins and Owners can lock an element, a file path or a database column. Save and publish refuse changes to a locked target.</li>
               <li style={{ marginBottom: "6px" }}><strong>Tree search:</strong> The tree box filters by tag, text or id.</li>

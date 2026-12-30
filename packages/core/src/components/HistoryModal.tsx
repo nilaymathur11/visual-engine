@@ -1,24 +1,29 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom";
 import { useVisualEngine } from "../context/VisualEngineContext";
 import type { VisualCommand } from "@visualengine/types";
+import {
+  changeType,
+  filterHistory,
+  historyFilters,
+  historyValue,
+  type HistoryFilter
+} from "./historyFilter";
 
 interface HistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-function changeLabel(cmd: VisualCommand): string {
-  if (cmd.type === "PROP_UPDATE" || cmd.type === "TOGGLE_DATABASE") return "Database change";
-  if (cmd.type === "LAYOUT_DRAG") return "Move element";
-  if (cmd.type === "STYLE_TOGGLE") return "Style change";
-  return "Code change";
-}
+const changeLabels = {
+  DB: "Database change",
+  Move: "Move element",
+  Style: "Style change",
+  Code: "Code change"
+};
 
 function valueText(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  const text =
-    typeof value === "object" ? JSON.stringify(value) : String(value);
+  const text = historyValue(value);
   return text.length > 32 ? `${text.slice(0, 31)}…` : text;
 }
 
@@ -40,10 +45,15 @@ function elementText(cmd: VisualCommand): string {
 }
 
 export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
+  return isOpen ? <HistoryDialog onClose={onClose} /> : null;
+}
+
+function HistoryDialog({ onClose }: Pick<HistoryModalProps, "onClose">) {
   const { undoStack, undoToCommand } = useVisualEngine();
+  const [filter, setFilter] = useState<HistoryFilter>("All");
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -52,11 +62,10 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+  }, [onClose]);
 
-  if (!isOpen) return null;
-
-  const items = [...undoStack].reverse();
+  const items = filterHistory(undoStack, filter, search);
+  const count = items.length === undoStack.length ? items.length : `${items.length} of ${undoStack.length}`;
 
   const modal = (
     <div
@@ -104,7 +113,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
           <h3 style={{ fontSize: "16px", fontWeight: 700, margin: 0, color: "#22d3ee" }}>
-            Change History ({items.length})
+            Change History ({count})
           </h3>
           <button
             type="button"
@@ -127,15 +136,68 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
         </div>
 
         <p style={{ fontSize: "12px", lineHeight: "1.5", color: "#a1a1aa", margin: 0 }}>
-          Click a change to undo it and every change after it.
+          Click a change to undo it and every newer change, including hidden ones.
         </p>
 
+        {undoStack.length > 0 && (
+          <>
+            <input
+              type="search"
+              aria-label="Search change history"
+              placeholder="Search by element, field or value"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                // Keep native text undo/redo out of the editor's window shortcuts.
+                if ((e.ctrlKey || e.metaKey) && (e.code === "KeyZ" || e.code === "KeyY")) {
+                  e.stopPropagation();
+                }
+              }}
+              style={{
+                backgroundColor: "#111114",
+                color: "#fafafa",
+                border: "1px solid #3f3f46",
+                borderRadius: "6px",
+                padding: "8px 10px",
+                fontSize: "13px",
+                flexShrink: 0
+              }}
+            />
+            <div
+              role="group"
+              aria-label="Change type"
+              style={{ display: "flex", gap: "6px", flexWrap: "wrap", flexShrink: 0 }}
+            >
+              {historyFilters.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={filter === type}
+                  onClick={() => setFilter(type)}
+                  style={{
+                    backgroundColor: filter === type ? "#22d3ee" : "#18181b",
+                    color: filter === type ? "#09090b" : "#e4e4e7",
+                    border: "1px solid #3f3f46",
+                    borderRadius: "16px",
+                    padding: "6px 8px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
         {items.length === 0 ? (
-          <div data-testid="history-empty" style={{ fontSize: "12px", color: "#a1a1aa", padding: "8px 0" }}>
-            No changes in this session yet.
+          <div role="status" data-testid="history-empty" style={{ fontSize: "12px", color: "#a1a1aa", padding: "8px 0" }}>
+            {undoStack.length ? "No matching changes" : "No changes in this session yet."}
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", overflowY: "auto", minHeight: "60px" }}>
             {items.map((cmd) => (
               <button
                 key={cmd.id}
@@ -152,6 +214,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                   padding: "8px 10px",
                   cursor: "pointer",
                   display: "flex",
+                  flexShrink: 0,
                   flexDirection: "column",
                   gap: "2px",
                   fontFamily: "Inter, system-ui, sans-serif"
@@ -160,7 +223,7 @@ export function HistoryModal({ isOpen, onClose }: HistoryModalProps) {
                 onMouseOut={(e) => (e.currentTarget.style.borderColor = "#27272a")}
               >
                 <span style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "12px", fontWeight: 700 }}>
-                  <span style={{ color: "#22d3ee" }}>{changeLabel(cmd)}</span>
+                  <span style={{ color: "#22d3ee" }}>{changeLabels[changeType[cmd.type]]}</span>
                   <span style={{ color: "#71717a", fontFamily: "monospace", fontWeight: 500 }}>
                     {timeText(cmd.timestamp)}
                   </span>
