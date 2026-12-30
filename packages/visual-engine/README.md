@@ -89,6 +89,36 @@ VISUALENGINE_AI_API_KEY=your_ai_key_here
 http://localhost:5173/?ve_edit=true
 ```
 
+### Next.js Pages Router
+
+**1. Tag your JSX at build time.** In `next.config.mjs`:
+
+```js
+import { withVisualEngine } from "@visualengine/studio/config";
+
+export default withVisualEngine({
+  // your existing Next.js config
+});
+```
+
+**2. Wrap the app in `pages/_app.tsx`.** This file renders every page, so one wrapper covers all routes. Next.js accepts global stylesheets from `node_modules` here too, so import the studio stylesheet in the same file:
+
+```tsx
+import type { AppProps } from "next/app";
+import { VisualEngine } from "@visualengine/studio";
+import "@visualengine/studio/styles.css";
+
+export default function App({ Component, pageProps }: AppProps) {
+  return (
+    <VisualEngine>
+      <Component {...pageProps} />
+    </VisualEngine>
+  );
+}
+```
+
+`VisualEngine` calls `bootstrapVisualEngine()` when it mounts, so you do not need to call it yourself. Pass `db`, `setDb`, `offsets` and `setOffsets` as in step 3 above if your pages keep that state. Then set your keys as in step 4 and open any page with `?ve_edit=true`, for example `http://localhost:3000/?ve_edit=true`.
+
 ## What you get
 
 | Import | Use |
